@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool motion replay</title>
+<style>
+/* Plan: instrument-panel look. Slate neutrals, cyan accent for the tool and for logs that keep moving, amber for stuck-and-shoot logs
+   and sensor bumps, blue for speed, green and red only for weld judgement. Layout: whole-run overview, log picker, replay stage, charts, findings. */
+:root {
+  --bg: #eef2f5; --panel: #ffffff; --panel2: #f6f9fb; --ink: #14202a; --muted: #5a6b79; --line: #d3dce3;
+  --accent: #0e7490; --speed: #2f5ea8; --bump: #c2570c; --good: #2a8a56; --bad: #d1433a; --ghost: #8795a1;
+  --display: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e161c; --panel: #16212a; --panel2: #101a21; --ink: #e5edf2; --muted: #92a3b1; --line: #2a3a46;
+    --accent: #38bdf8; --speed: #7aa7f0; --bump: #f59e4b; --good: #4cc38a; --bad: #f0716a; --ghost: #7d8d9a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e161c; --panel: #16212a; --panel2: #101a21; --ink: #e5edf2; --muted: #92a3b1; --line: #2a3a46;
+  --accent: #38bdf8; --speed: #7aa7f0; --bump: #f59e4b; --good: #4cc38a; --bad: #f0716a; --ghost: #7d8d9a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--display); }
+body { padding: 20px 16px 48px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+p { margin: 0; line-height: 1.5; }
+.lede { color: var(--muted); max-width: 72ch; margin-top: 6px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.hint { font-size: 12px; color: var(--muted); }
+.stage { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+canvas { display: block; width: 100%; background: var(--panel2); border-radius: 6px; }
+#cov { height: 258px; cursor: pointer; }
+#c3d { height: 400px; cursor: grab; touch-action: none; }
+#c3d:active { cursor: grabbing; }
+.sq { aspect-ratio: 1 / 1; width: min(100%, 300px); margin: 0 auto; }
+#cxs { height: 100%; }
+#cch { height: 485px; cursor: ew-resize; touch-action: pan-y; }
+#csd { height: 140px; }
+.side { display: flex; flex-direction: column; gap: 12px; }
+.readout { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 4px 10px; font-family: var(--mono); font-size: 13px; margin: 0; }
+.readout dt { color: var(--muted); }
+.readout dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.controls label { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+button, select { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; min-width: 84px; }
+:root[data-theme="dark"] button.primary { color: #06222c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primary { color: #06222c; } }
+button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+input[type=range] { accent-color: var(--accent); }
+#tscrub { flex: 1 1 260px; min-width: 160px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+.legend i.dash { border-top-style: dashed; }
+.legend i.box { height: 10px; border: 0; background: currentColor; opacity: .5; border-radius: 2px; vertical-align: -1px; }
+.badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; }
+.picker { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+#logsel { min-width: 130px; font-family: var(--mono); }
+#status { font-size: 12px; color: var(--muted); min-height: 1em; }
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.finding { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.finding b { font-family: var(--mono); font-size: 19px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.finding span { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.tablewrap { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 13px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; }
+td.k { font-weight: 600; }
+.sum { margin-top: 10px; font-size: 13px; line-height: 1.55; max-width: 100ch; }
+.notes { font-size: 12px; color: var(--muted); line-height: 1.55; max-width: 100ch; }
+.notes li { margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Tool motion replay</h1>
+    <p class="lede">Every log of the run, from the odometer wheels and the sensor arms. Start with the whole-run strip, then open any log to watch how the tool moved: steadily, in lurches, or stuck and then shooting forward.</p>
+    <p class="hint" id="runline" style="margin-top:6px"></p>
+  </header>
+
+  <section class="panel">
+    <div class="panel-head"><h2 id="ovtitle">Whole run</h2><span class="hint">Click anywhere on the strips to open that moment in the replay below.</span></div>
+    <canvas id="cov" role="img" aria-label="Whole-run overview of speed, sensor bumps and weld marks across all logs"></canvas>
+    <div class="legend" id="ovlegend"></div>
+    <p class="hint" id="ovinfo" style="margin-top:6px">&nbsp;</p>
+    <div class="sum" id="sumtext"></div>
+    <div class="tablewrap"><table id="sumtable"></table></div>
+    <div class="tablewrap"><table id="bintable"></table></div>
+    <p class="hint" id="marksnote" style="margin-top:8px"></p>
+  </section>
+
+  <section class="panel">
+    <div class="picker">
+      <button type="button" id="prev" aria-label="Previous log">&larr; Prev</button>
+      <label class="controls" style="gap:8px;font-size:13px;color:var(--muted)">Log <select id="logsel"></select></label>
+      <button type="button" id="next" aria-label="Next log">Next &rarr;</button>
+      <span class="badge" id="badge"></span>
+      <label class="controls" style="gap:8px;font-size:13px;color:var(--muted)">Ghost follows
+        <select id="refsel"><option value="local">the 4 s average position</option><option value="global">the log's average speed</option></select></label>
+      <label class="controls" style="gap:6px;font-size:13px;color:var(--muted)"><input type="checkbox" id="auto"> Go on to the next log</label>
+      <span id="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section class="stage">
+    <div class="panel">
+      <div class="panel-head"><h2>3D view of the line</h2><span class="hint">Drag to turn, scroll to zoom. The camera keeps the tool and the ghost in view.</span></div>
+      <canvas id="c3d" role="img" aria-label="3D replay of the tool moving through the pipe"></canvas>
+      <div class="legend">
+        <span><i style="border-color: var(--accent)"></i>tool as measured</span>
+        <span><i class="dash" style="border-color: var(--ghost)"></i><span id="ghostleg">tool at its 4 s average position</span></span>
+        <span><i style="border-color: var(--good)"></i>mark 8 m or more after the last one</span>
+        <span><i style="border-color: var(--bad)"></i>mark closer than 8 m to the last one</span>
+      </div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <div class="panel-head"><h2>Cross-section</h2><span class="hint">Looking along the pipe</span></div>
+        <div class="sq"><canvas id="cxs" role="img" aria-label="Cross-section of the tool with 12 sensor arms"></canvas></div>
+        <div class="legend"><span><i style="border-color: var(--accent)"></i>quiet arm</span><span><i style="border-color: var(--bump)"></i>kicked arm</span><span><i class="dash" style="border-color: var(--ghost)"></i>arm with no live sensor</span></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Now</h2></div>
+        <dl class="readout" id="readout"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="controls">
+      <button id="play" class="primary" type="button">Pause</button>
+      <label>Speed
+        <select id="rate"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </label>
+      <label style="gap:6px"><input type="checkbox" id="skip" checked> Skip still stretches</label>
+      <input id="tscrub" type="range" min="0" max="1000" value="0" aria-label="Time in log">
+      <label>Lurch shown ×<input id="kx" type="range" min="1" max="8" step="1" value="1" aria-label="Lurch exaggeration"><output id="kxo">1</output></label>
+      <span class="controls" role="group" aria-label="Camera">
+        <button type="button" data-cam="behind">Behind</button><button type="button" data-cam="side">Side</button><button type="button" data-cam="orbit" class="on">Orbit</button>
+      </span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Speed, position and sensor bumps against time</h2><span class="hint">Click or drag on the chart to move through the log.</span></div>
+    <canvas id="cch" role="img" aria-label="Charts of speed, position relative to the ghost, and all-sensor signal against time"></canvas>
+    <div class="legend">
+      <span><i style="border-color: var(--speed)"></i>speed, 20 readings a second (faint) and smoothed</span>
+      <span><i class="box" style="color: var(--speed)"></i>middle 90% of the moving speed</span>
+      <span><span style="color: var(--bump)">&#9660;</span> shoot: a restart that reaches 3 m/s or more within 6 s</span>
+      <span><i class="dash" style="border-color: var(--speed)"></i>dashed: average speed while moving; weld detector threshold 4.5</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>2D side view along the line</h2><span class="hint">Pipe length is to scale. Pipe and tool heights are not.</span></div>
+    <canvas id="csd" role="img" aria-label="Side view of the tool position along the pipe travelled in this log"></canvas>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2 id="ftitle">This log</h2></div>
+    <div class="findings" id="cards" aria-label="What this log shows"></div>
+  </section>
+
+  <ul class="notes" id="notes"></ul>
+</div>
+
+<script>
+(() => {
+"use strict";
+{ const th = new URLSearchParams(location.search).get("theme"); if (th === "light" || th === "dark") document.documentElement.dataset.theme = th; }
+const $ = id => document.getElementById(id);
+const css = getComputedStyle(document.documentElement);
+const C = name => css.getPropertyValue(name).trim();
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const REG = { steady: { label: "Keeps moving", tok: "--accent" }, sticky: { label: "Stuck and shoot", tok: "--bump" }, mixed: { label: "Slow, with stops", tok: "--speed" }, idle: { label: "Hardly moving", tok: "--ghost" } };
+const REG_ORDER = ["steady", "sticky", "mixed", "idle"];
+const kind = l => (l.travel >= 5 && !l.conf) ? { label: "Wheels only", tok: "--ghost" } : REG[l.regime];
+
+let OV = null, L = null, loadTok = 0, loading = true;
+const cache = new Map();
+const S = { n: 0, t: 0, play: !reduce, rate: 0.5, k: 1, az: 40, el: 22, d: 5.4, ref: "local", auto: false, skip: true };
+const CAMS = { behind: { az: 0, el: 9, d: 5.5 }, side: { az: 90, el: 6, d: 9 }, orbit: { az: 40, el: 22, d: 5.4 } };
+const PIPE_R = 0.33, BODY_R = 0.13, HALF = 1.0;
+
+/* ---------- helpers ---------- */
+const niceCeil = x => { if (!(x > 0)) return 1; const e = Math.pow(10, Math.floor(Math.log10(x))); for (const m of [1, 2, 3, 5, 10]) if (m * e >= x) return m * e; return 10 * e; };
+const niceStep = (span, want) => { const raw = span / want, e = Math.pow(10, Math.floor(Math.log10(raw))); for (const m of [1, 2, 5, 10]) if (m * e >= raw) return m * e; return 10 * e; };
+const fmtLen = m => Math.abs(m) < 0.95 ? Math.round(m * 100) + " cm" : m.toFixed(1) + " m";
+const pad3 = n => String(n).padStart(3, "0");
+const mix = (a, b, u) => { const pa = parse(a), pb = parse(b); return "rgb(" + pa.map((v, i) => Math.round(v + (pb[i] - v) * u)).join(",") + ")"; };
+const _cc = document.createElement("canvas").getContext("2d");
+function parse(c) { _cc.fillStyle = "#000"; _cc.fillStyle = c; const s = _cc.fillStyle; if (s[0] === "#") return [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)); return s.match(/[\d.]+/g).slice(0, 3).map(Number); }
+const at = (arr, f) => { const n = arr.length, i = clamp(Math.floor(f), 0, n - 1), j = Math.min(i + 1, n - 1), a = f - i; return arr[i] * (1 - a) + arr[j] * a; };
+
+/* ---------- canvases ---------- */
+const cv = { cov: $("cov"), c3d: $("c3d"), cxs: $("cxs"), cch: $("cch"), csd: $("csd") };
+const ctx = {}, size = {};
+const ovOff = document.createElement("canvas");
+let dprNow = 1, ovDirty = true;
+function fit() {
+  dprNow = Math.min(window.devicePixelRatio || 1, 2);
+  for (const k in cv) {
+    const r = cv[k].getBoundingClientRect();
+    cv[k].width = Math.max(1, Math.round(r.width * dprNow)); cv[k].height = Math.max(1, Math.round(r.height * dprNow));
+    ctx[k] = cv[k].getContext("2d"); ctx[k].setTransform(dprNow, 0, 0, dprNow, 0, 0);
+    size[k] = { w: r.width, h: r.height };
+  }
+  ovDirty = true;
+}
+
+/* ---------- prepare a log ---------- */
+function prepare(raw) {
+  const n = raw.nb, dt = raw.dt, o = OV.logs.find(l => l.n === raw.n);
+  const P = { n: raw.n, N: n, dt, T: n * dt, o };
+  P.v = Float32Array.from(raw.v, x => x / raw.sv);
+  P.sb = Float32Array.from(raw.sb, x => x / raw.ss);
+  P.roll = Float32Array.from(raw.roll, x => x / raw.si); P.pitch = Float32Array.from(raw.pitch, x => x / raw.si); P.yaw = Float32Array.from(raw.yaw, x => x / raw.si);
+  P.kick = Array(12).fill(null);
+  OV.arm_ids.forEach((a, k) => { P.kick[a - 1] = Float32Array.from(raw.arms[k], x => x / raw.sa); });
+  P.x = new Float32Array(n);
+  for (let i = 1; i < n; i++) { const v = P.v[i - 1]; P.x[i] = P.x[i - 1] + (v < 0.15 ? 0 : v) * dt; }
+  P.near = new Uint8Array(n);
+  { let i = 0; while (i < n) { if (P.v[i] > 0.15) { i++; continue; } let j = i; while (j < n && P.v[j] <= 0.15) j++; if (j - i >= 20) for (let k = Math.max(0, i - 40); k < Math.min(n, j + 40); k++) P.near[k] = 1; i = j; } }
+  P.fm = 0;
+  for (let i = 0; i + 20 <= n; i++) { let s = 0; for (let j = i; j < i + 20; j++) s += P.v[j]; if (s / 20 > 0.3) { P.fm = i; break; } }
+  P.sh = o.sh.map(q => ({ i: q[0], t: q[0] * dt, pk: q[1] }));
+  P.vs = Float32Array.from(P.v, (_, i) => { let s = 0, c = 0; for (let j = i - 1; j <= i + 1; j++) if (j >= 0 && j < n) { s += P.v[j]; c++; } return s / c; });
+  P.mv = []; for (let i = 0; i < n; i++) if (P.v[i] > 0.15) P.mv.push(i);
+  P.vbar = P.mv.length ? P.mv.reduce((s, i) => s + P.v[i], 0) / P.mv.length : 0;
+  P.vmax = Math.max(...P.v);
+  P.XSloc = Float32Array.from(P.x, (_, i) => { const hw = Math.min(40, i, n - 1 - i); let s = 0; for (let j = i - hw; j <= i + hw; j++) s += P.x[j]; return s / (2 * hw + 1); });
+  P.XSglob = Float32Array.from(P.x, (_, i) => P.x[n - 1] * i / Math.max(1, n - 1));
+  P.marks = raw.marks.map(m => ({ i: m.i, t: m.i * dt, x: P.x[Math.min(m.i, n - 1)], gap: m.gap, hi: m.hi, ok: m.gap === null || m.gap >= 8, label: m.gap === null ? "first" : "+" + m.gap.toFixed(1) + " m" }));
+  return P;
+}
+function applyRef() {
+  const loc = S.ref === "local";
+  L.XS = loc ? L.XSloc : L.XSglob;
+  L.wob = Float32Array.from(L.x, (x, i) => x - L.XS[i]);
+  const wa = L.mv.map(i => L.wob[i]).sort((a, b) => a - b);
+  let ms = L.mv.filter(i => !L.near[i]); L.steadyOnly = ms.length >= 100; if (!L.steadyOnly) ms = L.mv;
+  const w = ms.map(i => L.wob[i]).sort((a, b) => a - b);
+  L.w2 = w.length ? w[Math.floor(0.02 * (w.length - 1))] : 0; L.w98 = w.length ? w[Math.floor(0.98 * (w.length - 1))] : 0;
+  L.wlo = wa.length ? wa[0] : 0; L.whi = wa.length ? wa[wa.length - 1] : 0;
+  L.wmax = Math.max(Math.abs(L.wlo), Math.abs(L.whi), 0.05);
+  L.wunit = L.wmax < 0.9 ? "cm" : "m"; L.wk = L.wunit === "cm" ? 100 : 1;
+  $("ghostleg").textContent = loc ? "tool at its 4 s average position" : "tool at the log's average speed";
+  $("refsel").value = S.ref;
+}
+
+/* ---------- 3D ---------- */
+function makeCam(tx, d) {
+  const a = S.az * Math.PI / 180, e = S.el * Math.PI / 180;
+  const pos = [tx - d * Math.cos(e) * Math.cos(a), d * Math.sin(e), d * Math.cos(e) * Math.sin(a)];
+  let f = [tx - pos[0], -pos[1], -pos[2]]; const fl = Math.hypot(...f); f = f.map(v => v / fl);
+  let r = [-f[2], 0, f[0]]; const rl = Math.hypot(...r); r = r.map(v => v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const { w, h } = size.c3d; const focal = Math.min(w * 1.15, h * 1.9);
+  return (x, y, z) => {
+    const q = [x - pos[0], y - pos[1], z - pos[2]];
+    const zc = q[0] * f[0] + q[1] * f[1] + q[2] * f[2], xc = q[0] * r[0] + q[1] * r[1] + q[2] * r[2], yc = q[0] * u[0] + q[1] * u[1] + q[2] * u[2];
+    return [w / 2 + focal * xc / Math.max(zc, 0.05), h * 0.52 - focal * yc / Math.max(zc, 0.05), zc];
+  };
+}
+function line3(g, P, a, b, alpha) { const p = P(...a), q = P(...b); if (p[2] < 0.3 || q[2] < 0.3) return; g.globalAlpha = alpha; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); }
+function ring3(g, P, x, r, rot, nseg, fill) {
+  g.beginPath();
+  for (let i = 0; i <= nseg; i++) { const a = rot + i * 2 * Math.PI / nseg; const p = P(x, r * Math.cos(a), r * Math.sin(a)); if (p[2] < 0.3) return; i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }
+  if (fill) g.fill(); g.stroke();
+}
+function render3d(f) {
+  const g = ctx.c3d, { w, h } = size.c3d; g.clearRect(0, 0, w, h); g.fillStyle = C("--panel2"); g.fillRect(0, 0, w, h);
+  if (!L) return;
+  const xs = at(L.XS, f), xr = xs + S.k * (at(L.x, f) - xs), roll = at(L.roll, f) * Math.PI / 180, sep = xr - xs;
+  const tx = xs + sep * 0.5, dE = Math.max(S.d, 3 + Math.abs(sep) * 0.9), range = 11 + Math.abs(sep);
+  const P = makeCam(tx, dE);
+  g.lineCap = "round"; g.lineJoin = "round";
+  const fade = z => clamp(1.15 - (z - dE) / 16, 0.07, 1);
+  g.strokeStyle = C("--ghost"); g.lineWidth = 1;
+  const x0 = Math.floor((tx - range) * 2) / 2;
+  for (let x = x0; x < tx + range; x += 0.5) { g.globalAlpha = fade(P(x, 0, 0)[2]) * 0.55; ring3(g, P, x, PIPE_R, 0, 28); }
+  for (let j = 0; j < 16; j++) { const a = j * Math.PI / 8, y = PIPE_R * Math.cos(a), z = PIPE_R * Math.sin(a);
+    for (let x = x0; x < tx + range; x += 0.5) line3(g, P, [x, y, z], [x + 0.5, y, z], fade(P(x, y, z)[2]) * 0.35); }
+  g.font = "600 12px " + C("--display"); g.textAlign = "center";
+  L.marks.forEach(m => { if (Math.abs(m.x - tx) > range) return; const col = m.gap === null ? C("--accent") : (m.ok ? C("--good") : C("--bad"));
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3.2; g.globalAlpha = fade(P(m.x, 0, 0)[2]); ring3(g, P, m.x, PIPE_R + 0.012, 0, 36);
+    const p = P(m.x, PIPE_R + 0.08, 0); if (p[2] > 0.3) { g.globalAlpha = fade(p[2]); g.fillText(m.label, p[0], p[1] - 4); } });
+  g.setLineDash([5, 4]); g.strokeStyle = C("--ghost"); g.lineWidth = 1.6; g.globalAlpha = 0.9;
+  [-HALF, 0, HALF].forEach(dx => ring3(g, P, xs + dx, BODY_R, 0, 18));
+  for (let j = 0; j < 6; j++) { const a = j * Math.PI / 3; line3(g, P, [xs - HALF, BODY_R * Math.cos(a), BODY_R * Math.sin(a)], [xs + HALF, BODY_R * Math.cos(a), BODY_R * Math.sin(a)], 0.9); }
+  [-HALF + 0.05, HALF - 0.05].forEach(dx => ring3(g, P, xs + dx, PIPE_R - 0.015, 0, 28));
+  g.setLineDash([]);
+  const acc = C("--accent"), hot = C("--bump");
+  g.globalAlpha = 1; g.strokeStyle = acc; g.fillStyle = acc; g.lineWidth = 2.2;
+  [-HALF, -HALF / 2, 0, HALF / 2, HALF].forEach(dx => ring3(g, P, xr + dx, BODY_R, roll, 18));
+  for (let j = 0; j < 8; j++) { const a = roll + j * Math.PI / 4; line3(g, P, [xr - HALF, BODY_R * Math.cos(a), BODY_R * Math.sin(a)], [xr + HALF, BODY_R * Math.cos(a), BODY_R * Math.sin(a)], 1); }
+  g.globalAlpha = 0.16; [-HALF + 0.05, HALF - 0.05].forEach(dx => { g.lineWidth = 2; ring3(g, P, xr + dx, PIPE_R - 0.015, roll, 28, true); });
+  g.globalAlpha = 1; g.lineWidth = 2;
+  [-HALF + 0.05, HALF - 0.05].forEach(dx => ring3(g, P, xr + dx, PIPE_R - 0.015, roll, 28));
+  for (let a = 0; a < 12; a++) { const kk = kickAt(a, f), ang = roll + a * Math.PI / 6, live = !!L.kick[a];
+    const rt = live ? PIPE_R - 0.008 - 0.012 * Math.min(kk, 10) : PIPE_R - 0.008;
+    g.strokeStyle = live ? mix(acc, hot, clamp(kk / 8, 0, 1)) : C("--ghost"); g.lineWidth = live ? 2 + Math.min(kk, 8) * 0.25 : 1.2; g.setLineDash(live ? [] : [3, 3]);
+    line3(g, P, [xr, BODY_R * Math.cos(ang), BODY_R * Math.sin(ang)], [xr + 0.2, rt * Math.cos(ang), rt * Math.sin(ang)], 1); }
+  g.setLineDash([]); g.globalAlpha = 1;
+}
+function kickAt(a, f) { const k = L.kick[a]; if (!k) return 0; const i = clamp(Math.floor(f), 0, L.N - 1); return Math.max(k[i], k[Math.min(i + 1, L.N - 1)]); }
+
+/* ---------- cross-section ---------- */
+function renderCross(f) {
+  const g = ctx.cxs, { w, h } = size.cxs; g.clearRect(0, 0, w, h); g.fillStyle = C("--panel2"); g.fillRect(0, 0, w, h);
+  if (!L) return;
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.38, roll = at(L.roll, f) * Math.PI / 180, sig = at(L.sb, f);
+  g.lineWidth = 3; g.strokeStyle = mix(C("--ghost"), C("--bump"), clamp((sig - 2) / 7, 0, 1)); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
+  g.fillStyle = C("--accent"); g.globalAlpha = 0.25; g.beginPath(); g.arc(cx, cy, R * 0.2, 0, 7); g.fill(); g.globalAlpha = 1;
+  g.strokeStyle = C("--accent"); g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R * 0.2, 0, 7); g.stroke();
+  g.font = "11px " + C("--mono"); g.textAlign = "center"; g.textBaseline = "middle";
+  for (let a = 0; a < 12; a++) { const kk = kickAt(a, f), ang = -Math.PI / 2 + roll + a * Math.PI / 6, live = !!L.kick[a];
+    const rt = R * (1 - (live ? 0.05 * Math.min(kk, 10) : 0));
+    g.strokeStyle = live ? mix(C("--accent"), C("--bump"), clamp(kk / 8, 0, 1)) : C("--ghost"); g.lineWidth = live ? 2 + Math.min(kk, 8) * 0.35 : 1.3; g.setLineDash(live ? [] : [3, 3]);
+    g.beginPath(); g.moveTo(cx + R * 0.2 * Math.cos(ang), cy + R * 0.2 * Math.sin(ang)); g.lineTo(cx + rt * Math.cos(ang), cy + rt * Math.sin(ang)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = C("--muted"); g.fillText("F" + (a + 1), cx + R * 1.17 * Math.cos(ang), cy + R * 1.17 * Math.sin(ang)); }
+}
+
+/* ---------- charts for the open log ---------- */
+const STRIPS = [{ h: 140 }, { h: 104 }, { h: 124 }];
+const ML = 62, MR = 14, GAP = 30, MT = 18;
+const chartX = t => ML + (size.cch.w - ML - MR) * t / L.T;
+function ticksFor(lo, hi, want) { const st = niceStep(hi - lo, want), out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) out.push(Math.round(v / st) * st); return out; }
+function renderChart() {
+  const g = ctx.cch, { w, h } = size.cch; g.clearRect(0, 0, w, h); g.fillStyle = C("--panel2"); g.fillRect(0, 0, w, h);
+  if (!L) return;
+  let y0 = MT; const ys = []; STRIPS.forEach(s => { ys.push(y0); y0 += s.h + GAP; });
+  const muted = C("--muted"), ink = C("--ink");
+  const narrow = w < 700;
+  const names = narrow ? ["Speed (m/s)", "Ahead of ghost (" + L.wunit + ")", "All-sensor signal (×)"] : ["Speed (m/s)" + (L.mv.length ? ", dashed line = average while moving, " + L.vbar.toFixed(2) + " m/s" : ""), "Ahead of " + (S.ref === "local" ? "its 4 s average position" : "the log's average speed") + " (" + L.wunit + ")", "All-sensor signal (× quiet level), dashed line = weld detector threshold 4.5"];
+  g.textBaseline = "middle";
+  STRIPS.forEach((s, k) => { g.fillStyle = C("--panel"); g.fillRect(ML, ys[k], w - ML - MR, s.h); g.strokeStyle = C("--line"); g.lineWidth = 1; g.strokeRect(ML + .5, ys[k] + .5, w - ML - MR - 1, s.h - 1);
+    g.fillStyle = ink; g.font = "600 12px " + C("--display"); g.textAlign = "left"; g.fillText(names[k], ML, ys[k] - 9); });
+  g.font = "11px " + C("--mono");
+  const yv = (v, k, lo, hi) => ys[k] + STRIPS[k].h * (1 - (v - lo) / (hi - lo));
+  const axisY = (k, lo, hi, vals, fmt) => { g.textAlign = "right"; vals.forEach(v => { const y = yv(v, k, lo, hi); g.strokeStyle = C("--line"); g.lineWidth = 1; g.beginPath(); g.moveTo(ML, y); g.lineTo(w - MR, y); g.stroke(); g.fillStyle = muted; g.fillText(fmt(v), ML - 6, y); }); };
+  const dt = L.dt, o = L.o;
+  // speed
+  const vTop = niceCeil(Math.max(L.vmax * 1.05, 1.2));
+  axisY(0, 0, vTop, ticksFor(0, vTop, 4), v => String(+v.toFixed(2)));
+  if (L.mv.length) {
+    g.fillStyle = C("--speed"); g.globalAlpha = 0.12; g.fillRect(ML, yv(o.p95, 0, 0, vTop), w - ML - MR, yv(o.p5, 0, 0, vTop) - yv(o.p95, 0, 0, vTop)); g.globalAlpha = 1;
+    g.setLineDash([5, 4]); g.strokeStyle = C("--speed"); g.beginPath(); g.moveTo(ML, yv(L.vbar, 0, 0, vTop)); g.lineTo(w - MR, yv(L.vbar, 0, 0, vTop)); g.stroke(); g.setLineDash([]);
+  }
+  g.globalAlpha = 0.28; g.strokeStyle = C("--speed"); g.lineWidth = 1; g.beginPath(); L.v.forEach((v, i) => { const x = chartX(i * dt), y = yv(Math.min(v, vTop), 0, 0, vTop); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.globalAlpha = 1;
+  g.lineWidth = 2; g.beginPath(); L.vs.forEach((v, i) => { const x = chartX(i * dt), y = yv(Math.min(v, vTop), 0, 0, vTop); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  g.fillStyle = C("--bump"); g.strokeStyle = C("--ink"); g.lineWidth = 1;
+  L.sh.forEach(q => { const x = chartX(q.t), y = ys[0] + 3; g.beginPath(); g.moveTo(x - 6, y); g.lineTo(x + 6, y); g.lineTo(x, y + 11); g.closePath(); g.fill(); g.stroke(); });
+  // position vs ghost
+  const wr = niceCeil(L.wmax * L.wk * 1.15);
+  axisY(1, -wr, wr, ticksFor(-wr, wr, 4), v => (v > 0 ? "+" : "") + v);
+  g.strokeStyle = muted; g.lineWidth = 1.2; g.beginPath(); g.moveTo(ML, yv(0, 1, -wr, wr)); g.lineTo(w - MR, yv(0, 1, -wr, wr)); g.stroke();
+  g.strokeStyle = C("--accent"); g.lineWidth = 2; g.beginPath(); L.wob.forEach((v, i) => { const x = chartX(i * dt), y = yv(clamp(v * L.wk, -wr, wr), 1, -wr, wr); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  g.fillStyle = muted; g.textAlign = "left"; g.fillText("ahead", ML + 6, ys[1] + 10); g.fillText("behind", ML + 6, ys[1] + STRIPS[1].h - 10);
+  // bumps
+  axisY(2, 0, 12, [0, 5, 10], v => String(v));
+  g.setLineDash([5, 4]); g.strokeStyle = C("--bump"); g.beginPath(); g.moveTo(ML, yv(4.5, 2, 0, 12)); g.lineTo(w - MR, yv(4.5, 2, 0, 12)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = C("--bump"); g.lineWidth = 1.6; g.beginPath(); L.sb.forEach((v, i) => { const x = chartX(i * dt), y = yv(Math.min(v, 12), 2, 0, 12); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  // marks
+  g.font = "600 11px " + C("--display");
+  L.marks.forEach(m => { const col = m.gap === null ? C("--accent") : (m.ok ? C("--good") : C("--bad")); const x = chartX(m.t);
+    g.strokeStyle = col; g.lineWidth = 1.4; g.globalAlpha = 0.85; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, ys[0]); g.lineTo(x, ys[2] + STRIPS[2].h); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    g.save(); g.translate(x + 3, ys[2] + STRIPS[2].h - 4); g.rotate(-Math.PI / 2); g.fillStyle = col; g.textAlign = "left"; g.fillText(m.label, 0, 0); g.restore(); });
+  g.font = "11px " + C("--mono"); g.fillStyle = muted; g.textAlign = "center"; const yb = ys[2] + STRIPS[2].h + 14;
+  for (let t = 0; t <= L.T; t += narrow ? 20 : 10) g.fillText(t + " s", chartX(t), yb);
+  const px = chartX(S.t); g.strokeStyle = ink; g.lineWidth = 1.6; g.beginPath(); g.moveTo(px, ys[0] - 4); g.lineTo(px, ys[2] + STRIPS[2].h + 2); g.stroke();
+}
+
+/* ---------- side view ---------- */
+function renderSide(f) {
+  const g = ctx.csd, { w, h } = size.csd; g.clearRect(0, 0, w, h); g.fillStyle = C("--panel2"); g.fillRect(0, 0, w, h);
+  if (!L) return;
+  const maxX = L.x[L.N - 1], Lm = Math.max(12, Math.ceil(maxX / 5) * 5 + 2), ml = 18, mr = 18, sx = x => ml + (w - ml - mr) * (x + 0.5) / (Lm + 0.5), cy = 74, hh = 17;
+  g.strokeStyle = C("--ghost"); g.lineWidth = 2; g.beginPath(); g.moveTo(sx(-0.5), cy - hh); g.lineTo(sx(Lm), cy - hh); g.moveTo(sx(-0.5), cy + hh); g.lineTo(sx(Lm), cy + hh); g.stroke();
+  g.font = "11px " + C("--mono"); g.textAlign = "center"; g.fillStyle = C("--muted");
+  const st = niceStep(Lm, 6);
+  for (let x = 0; x <= Lm; x += st) { g.fillText(+x.toFixed(1) + " m", sx(x), h - 10); g.strokeStyle = C("--line"); g.lineWidth = 1; g.beginPath(); g.moveTo(sx(x), cy + hh + 6); g.lineTo(sx(x), cy + hh + 14); g.stroke(); }
+  g.font = "600 11px " + C("--display");
+  L.marks.forEach(m => { const col = m.gap === null ? C("--accent") : (m.ok ? C("--good") : C("--bad")); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(sx(m.x), cy - hh - 3); g.lineTo(sx(m.x), cy + hh + 3); g.stroke();
+    g.save(); g.translate(sx(m.x) + 3, cy - hh - 6); g.rotate(-Math.PI / 4); g.textAlign = "left"; g.fillText(m.label, 0, 0); g.restore(); });
+  const xs = at(L.XS, f), xr = at(L.x, f);
+  const tw = Math.max(6, sx(xr + HALF) - sx(xr - HALF)), gw = Math.max(6, sx(xs + HALF) - sx(xs - HALF));
+  g.setLineDash([4, 3]); g.strokeStyle = C("--ghost"); g.lineWidth = 1.6; g.strokeRect(sx(xs) - gw / 2, cy - 9, gw, 18); g.setLineDash([]);
+  g.fillStyle = C("--accent"); g.globalAlpha = 0.85; g.fillRect(sx(xr) - tw / 2, cy - 7, tw, 14); g.globalAlpha = 1;
+}
+
+/* ---------- readout ---------- */
+const RO = [["time", v => v.toFixed(2) + " s"], ["position", v => v.toFixed(2) + " m"], ["speed", v => v.toFixed(2) + " m/s"], ["vs ghost", v => (v >= 0 ? "+" : "-") + fmtLen(Math.abs(v))], ["signal", v => v.toFixed(1) + " ×"], ["roll", v => v.toFixed(1) + "°"], ["pitch", v => v.toFixed(1) + "°"], ["yaw", v => v.toFixed(1) + "°"]];
+$("readout").innerHTML = RO.map((r, i) => "<dt>" + r[0] + "</dt><dd id=\"ro" + i + "\"></dd>").join("");
+function renderReadout(f) {
+  if (!L) return;
+  const vals = [S.t, at(L.x, f), at(L.vs, f), at(L.x, f) - at(L.XS, f), at(L.sb, f), at(L.roll, f), at(L.pitch, f), at(L.yaw, f)];
+  vals.forEach((v, i) => { $("ro" + i).textContent = RO[i][1](v); });
+}
+
+/* ---------- whole-run overview ---------- */
+const OVL = { ml: 46, mr: 10, a: [22, 88], b: [136, 44], c: [206, 16], lab: 238 };
+const ovX = t => OVL.ml + (size.cov.w - OVL.ml - OVL.mr) * t / OV.total;
+function drawOvStatic() {
+  const { w, h } = size.cov, off = ovOff; off.width = cv.cov.width; off.height = cv.cov.height;
+  const g = off.getContext("2d"); g.setTransform(dprNow, 0, 0, dprNow, 0, 0);
+  g.fillStyle = C("--panel2"); g.fillRect(0, 0, w, h); g.textBaseline = "middle";
+  const plotW = w - OVL.ml - OVL.mr, cols = Math.max(1, Math.floor(plotW));
+  const vmax = new Float32Array(cols), vsum = new Float32Array(cols), vcnt = new Float32Array(cols), smax = new Float32Array(cols);
+  OV.logs.forEach(l => { for (let j = 0; j < l.ns; j++) { const t = l.t0 + j + 0.5, c = clamp(Math.floor(t / OV.total * cols), 0, cols - 1), v = OV.v1[l.i1 + j] / 100, s = OV.s1[l.i1 + j] / 10; vmax[c] = Math.max(vmax[c], v); vsum[c] += v; vcnt[c]++; smax[c] = Math.max(smax[c], s); } });
+  const vTop = niceCeil(Math.max(...vmax) * 1.05);
+  // regime tint
+  OV.logs.forEach(l => { const x0 = ovX(l.t0), x1 = ovX(l.t0 + l.dur); g.fillStyle = C(REG[l.regime].tok); g.globalAlpha = 0.13; g.fillRect(x0, OVL.a[0], Math.max(1, x1 - x0), OVL.c[0] + OVL.c[1] - OVL.a[0]); });
+  g.globalAlpha = 1;
+  [OVL.a, OVL.b, OVL.c].forEach(s => { g.strokeStyle = C("--line"); g.lineWidth = 1; g.strokeRect(OVL.ml + .5, s[0] + .5, plotW - 1, s[1] - 1); });
+  g.font = "11px " + C("--mono"); g.textAlign = "right"; g.fillStyle = C("--muted");
+  ticksFor(0, vTop, 3).forEach(v => { const y = OVL.a[0] + OVL.a[1] * (1 - v / vTop); g.fillText(String(+v.toFixed(1)), OVL.ml - 6, y); g.strokeStyle = C("--line"); g.beginPath(); g.moveTo(OVL.ml, y); g.lineTo(OVL.ml + plotW, y); g.stroke(); });
+  [0, 5, 10].forEach(v => { const y = OVL.b[0] + OVL.b[1] * (1 - v / 12); g.fillText(String(v), OVL.ml - 6, y); });
+  g.textAlign = "left"; g.fillStyle = C("--ink"); g.font = "600 11px " + C("--display");
+  const wide = w > 760;
+  g.fillText(wide ? "Speed (m/s): fastest in each column (filled) and average (line)" : "Speed (m/s)", OVL.ml, OVL.a[0] - 9);
+  g.fillText(wide ? "Sensor bumps (× quiet level): strongest all-sensor signal in each column, dashed line = detector threshold 4.5" : "Sensor bumps (×), dashed = 4.5", OVL.ml, OVL.b[0] - 9);
+  g.fillText("Weld marks", OVL.ml, OVL.c[0] - 9);
+  // speed envelope and mean
+  g.fillStyle = C("--speed"); g.globalAlpha = 0.35; for (let c = 0; c < cols; c++) { const hgt = OVL.a[1] * clamp(vmax[c] / vTop, 0, 1); g.fillRect(OVL.ml + c, OVL.a[0] + OVL.a[1] - hgt, 1, hgt); }
+  g.globalAlpha = 1; g.strokeStyle = C("--speed"); g.lineWidth = 1.2; g.beginPath(); let began = false;
+  for (let c = 0; c < cols; c++) { if (!vcnt[c]) continue; const y = OVL.a[0] + OVL.a[1] * (1 - clamp(vsum[c] / vcnt[c] / vTop, 0, 1)); began ? g.lineTo(OVL.ml + c + .5, y) : g.moveTo(OVL.ml + c + .5, y); began = true; } g.stroke();
+  // bumps
+  g.fillStyle = C("--bump"); for (let c = 0; c < cols; c++) { const hgt = OVL.b[1] * clamp(smax[c] / 12, 0, 1); g.fillRect(OVL.ml + c, OVL.b[0] + OVL.b[1] - hgt, 1, hgt); }
+  g.setLineDash([4, 3]); g.strokeStyle = C("--ink"); g.globalAlpha = 0.55; g.lineWidth = 1; const yth = OVL.b[0] + OVL.b[1] * (1 - 4.5 / 12); g.beginPath(); g.moveTo(OVL.ml, yth); g.lineTo(OVL.ml + plotW, yth); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  // shoots: a triangle on the speed strip at each restart that reaches 3 m/s or more
+  g.fillStyle = C("--bump"); g.strokeStyle = C("--ink"); g.lineWidth = 1;
+  OV.shoots.forEach(q => { const x = ovX(q[0]), y = OVL.a[0] + 2; g.beginPath(); g.moveTo(x - 3.5, y); g.lineTo(x + 3.5, y); g.lineTo(x, y + 7); g.closePath(); g.fill(); g.stroke(); });
+  // marks
+  OV.marks.forEach(m => { g.fillStyle = m[1] === null || m[1] >= 8 ? C("--good") : C("--bad"); g.fillRect(ovX(m[0]) - 1, OVL.c[0] + 1, 2, OVL.c[1] - 2); });
+  // log ticks
+  g.fillStyle = C("--muted"); g.textAlign = "center"; g.font = "11px " + C("--mono");
+  const tickStep = Math.max(10, Math.ceil(40 / (plotW / OV.logs.length) / 10) * 10);
+  OV.logs.forEach(l => { if (l.n % tickStep === 0 || l.n === OV.first) { const x = ovX(l.t0); g.strokeStyle = C("--line"); g.beginPath(); g.moveTo(x, OVL.c[0] + OVL.c[1]); g.lineTo(x, OVL.c[0] + OVL.c[1] + 5); g.stroke(); g.fillText(String(l.n), x, OVL.lab); } });
+  g.textAlign = "left"; g.fillText("log", 4, OVL.lab);
+  ovDirty = false;
+}
+function renderOv() {
+  if (!OV) return;
+  const g = ctx.cov, { w, h } = size.cov;
+  if (ovDirty) drawOvStatic();
+  g.clearRect(0, 0, w, h); g.drawImage(ovOff, 0, 0, w, h);
+  if (!L) return;
+  const o = L.o, x0 = ovX(o.t0), x1 = ovX(o.t0 + o.dur);
+  g.strokeStyle = C("--ink"); g.lineWidth = 1.6; g.strokeRect(x0 - 0.5, OVL.a[0] - 3, Math.max(4, x1 - x0) + 1, OVL.c[0] + OVL.c[1] - OVL.a[0] + 6);
+  const px = ovX(o.t0 + S.t); g.strokeStyle = C("--ink"); g.lineWidth = 1.6; g.beginPath(); g.moveTo(px, OVL.a[0] - 3); g.lineTo(px, OVL.c[0] + OVL.c[1] + 3); g.stroke();
+}
+function logAtX(clientX) { const r = cv.cov.getBoundingClientRect(), t = clamp((clientX - r.left - OVL.ml) / (r.width - OVL.ml - OVL.mr), 0, 0.99999) * OV.total; let l = OV.logs[0]; for (const q of OV.logs) if (q.t0 <= t) l = q; return { l, t: clamp(t - l.t0, 0, l.dur) }; }
+const defaultInfo = "Hover over the strips to see what the tool did in each log.";
+cv.cov.addEventListener("pointermove", e => { if (!OV) return; const { l } = logAtX(e.clientX); $("ovinfo").textContent = infoLine(l); });
+cv.cov.addEventListener("pointerleave", () => { $("ovinfo").textContent = defaultInfo; });
+cv.cov.addEventListener("pointerdown", e => { if (!OV) return; const { l, t } = logAtX(e.clientX); openLog(l.n, t); });
+function infoLine(l) {
+  const k = kind(l), pre = "Log " + l.n + ": " + k.label + ". ";
+  if (l.travel < 5) return pre + "The tool is still (" + l.travel.toFixed(1) + " m counted).";
+  if (!l.conf) return pre + "The wheels count " + l.travel.toFixed(0) + " m, but the arms and the orientation sensor are frozen.";
+  return pre + "Moving " + Math.round(l.moving * 100) + "% of the time, " + l.stops + " stop" + (l.stops === 1 ? "" : "s") + (l.shoots ? ", " + l.shoots + " shoot" + (l.shoots === 1 ? "" : "s") : "") + ", " + l.travel.toFixed(0) + " m travelled" + (l.marks ? ", " + l.marks + " weld marks (" + l.red + " close to the last)" : "") + ".";
+}
+
+/* ---------- summary and cards ---------- */
+function renderSummary() {
+  const rows = OV.summary;
+  $("sumtable").innerHTML = "<thead><tr><th>Kind of log</th><th>Logs</th><th>Distance (m)</th><th>Shoots</th><th>Weld marks</th><th>Close to the last mark</th></tr></thead><tbody>" +
+    rows.map(r => "<tr><td class=\"k\" style=\"color:" + C(REG[r.key].tok) + "\">" + REG[r.key].label + "</td><td>" + r.logs + "</td><td>" + (r.travel === null ? "–" : r.travel.toFixed(0)) + "</td><td>" + r.shoots + "</td><td>" + r.marks + "</td><td>" + r.red + (r.marks ? " (" + Math.round(100 * r.red / r.marks) + "%)" : "") + "</td></tr>").join("") + "</tbody>";
+  $("bintable").innerHTML = "<thead><tr><th>Tool speed at the weld mark</th><th>Weld marks</th><th>Close to the last mark</th><th>Share</th></tr></thead><tbody>" +
+    OV.speedbins.map(r => "<tr><td class=\"k\">" + r.label + "</td><td>" + r.marks + "</td><td>" + r.red + "</td><td>" + (r.marks ? Math.round(100 * r.red / r.marks) + "%" : "–") + "</td></tr>").join("") + "</tbody>";
+  $("sumtext").innerHTML = OV.sumtext;
+  const m = OV.meta || {};
+  $("marksnote").textContent = "Close to the last mark means closer than " + (m.close_m || 8) + " m to the previous weld mark, too close for two pipe joints about 12 m apart. " +
+    (m.mfirst == null ? "This run has no weld marks." : "Weld marks exist for logs " + m.mfirst + " to " + m.mlast + " only.");
+  $("runline").textContent = ["Run: " + (m.run || ""), m.profile || "", m.wheels ? "wheel counters from " + m.wheels : "", m.built ? "built " + m.built : ""].filter(Boolean).join(" · ");
+  renderNotes();
+}
+function renderNotes() {
+  const m = OV.meta || {}, wm = (m.marks_auto || 0) + (m.marks_hand || 0);
+  const src = !wm ? "" : (m.marks_hand ? m.marks_auto + " from the automatic search for events that hit all live sensors together and " + m.marks_hand + " added by hand"
+                                       : "all " + m.marks_auto + " from the automatic search for events that hit all live sensors together");
+  const li = [
+    "Speed and position come from the four odometer wheels: the median of the four, 20 readings a second. Wheel slip is not removed, so part of a lurch could be a wheel, not the tool. Backward movement is not counted, and anything below 0.15 m/s counts as still. Position starts at 0 m at the start of each log.",
+    "A stop is 1 s or more below 0.15 m/s. A shoot is a restart after a stop that reaches 3 m/s or more within 6 s. A log counts as moving only when the arm sensors or the orientation sensor also change. Otherwise the wheel counts are treated as jitter and the log is marked \"Wheels only\".",
+    "Arm kick is the sensor signal after removing its slow drift, in units of the arm's usual noise. Arm movement in the views is schematic, not measured millimetres. The tool has 12 arms; " + OV.arm_ids.length + " carry live sensors (" + (m.n_live || "?") + " live channels).",
+    wm ? "Weld marks are the girth-weld marks stored with this run (" + src + "). The gaps on the marks use an earlier distance (fastest wheel while the arms move), so they can differ by a few percent from the positions here. The line is drawn straight."
+       : "This run has no weld marks stored, so none are drawn. The line is drawn straight."
+  ];
+  $("notes").innerHTML = li.map(t => "<li>" + t + "</li>").join("");
+}
+function renderCards() {
+  const o = L.o, cards = [], real = o.travel >= 5 && !!o.conf;
+  if (o.travel < 5) cards.push(["The tool is still", Math.round(o.moving * 100) + "% moving", "Speed stays below 0.15 m/s for almost the whole log (" + o.travel.toFixed(1) + " m counted)."]);
+  else if (!o.conf) cards.push(["Wheels only", o.travel.toFixed(0) + " m counted", "The wheels count " + o.travel.toFixed(0) + " m, but the arm sensors and the orientation sensor do not change at all. That points to wheel jitter, not travel along the pipe, so treat the replay of this log as noise."]);
+  else cards.push(["Moving", Math.round(o.moving * 100) + "% of the log", "Speed is " + o.p5.toFixed(1) + " to " + o.p95.toFixed(1) + " m/s for 90% of the moving time, median " + o.p50.toFixed(1) + " m/s. It travels " + o.travel.toFixed(0) + " m."]);
+  if (real) {
+    cards.push(["Stops and shoots", o.stops + " stop" + (o.stops === 1 ? "" : "s") + ", " + o.shoots + " shoot" + (o.shoots === 1 ? "" : "s"), "A stop is 1 s or more below 0.15 m/s. A shoot is a restart after a stop that reaches 3 m/s or more within 6 s." + (o.shoots ? " Peaks: " + L.sh.map(q => q.pk.toFixed(1)).join(", ") + " m/s." : " None in this log.")]);
+    if (L.mv.length > 40) cards.push(["Lurch", "±" + fmtLen(Math.max(-L.w2, L.w98)), (L.steadyOnly ? "Leaving out 2 s around each stop and start, 96% of the time" : "96% of the time") + " the tool is within this distance of the ghost (" + (S.ref === "local" ? "its 4 s average position" : "a tool at the log's average speed") + "). At the extremes, stops and starts included, it is " + fmtLen(L.whi) + " ahead and " + fmtLen(-L.wlo) + " behind." + (o.speed_period ? " Speed swings about every " + o.speed_period.toFixed(1) + " s." : "")]);
+    if (o.corr !== null) cards.push(["Bumps and speed", "r = " + o.corr.toFixed(2), "How big an all-sensor bump is, against how fast the speed is changing." + (Math.abs(o.corr) < 0.2 ? " That is close to none, so a bump cannot be tied to one lurch." : Math.abs(o.corr) < 0.4 ? " A weak link." : " A clear link, often because bumps come with starts and stops.") + (o.bump_period ? " Bumps repeat about every " + o.bump_period.toFixed(1) + " s." : "")]);
+  }
+  cards.push(["Weld marks", o.marks + " mark" + (o.marks === 1 ? "" : "s") + (o.marks ? ", " + o.red + " close" : ""), o.marks ? "Close means closer than 8 m to the last mark, too close for two pipe joints about 12 m apart." : "No weld marks in this log" + (OV.meta && OV.meta.mlast != null && L.n > OV.meta.mlast ? ". This run has no weld marks after log " + OV.meta.mlast + "." : ".")]);
+  $("cards").innerHTML = cards.map(c => "<div class=\"finding\"><h2>" + c[0] + "</h2><b>" + c[1] + "</b><span>" + c[2] + "</span></div>").join("");
+  $("ftitle").textContent = "Log " + L.n + " in numbers";
+}
+
+/* ---------- opening a log ---------- */
+const chunks = new Map();
+function getChunk(c) {
+  if (chunks.has(c)) return chunks.get(c);
+  const p = fetch("data/logs_" + pad3(c) + ".json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(a => new Map(a.map(x => [x.n, x])));
+  p.catch(() => chunks.delete(c));
+  chunks.set(c, p); if (chunks.size > 4) chunks.delete(chunks.keys().next().value);
+  return p;
+}
+async function getLog(n) {
+  if (cache.has(n)) return cache.get(n);
+  const raw = (await getChunk(Math.floor(n / 10) * 10)).get(n);
+  if (!raw) throw new Error("log " + n + " is missing");
+  const p = prepare(raw);
+  cache.set(n, p); if (cache.size > 6) cache.delete(cache.keys().next().value);
+  return p;
+}
+const logNums = () => OV.logs.map(l => l.n);
+function nearestLog(n) { const a = logNums(); let b = a[0]; for (const x of a) if (Math.abs(x - n) < Math.abs(b - n)) b = x; return b; }
+function stepLog(n, d) { const a = logNums(), i = a.indexOf(n); return a[clamp((i < 0 ? 0 : i) + d, 0, a.length - 1)]; }
+async function openLog(n, t) {
+  n = nearestLog(Math.round(n));
+  const tok = ++loadTok; loading = true; $("status").textContent = "Loading log " + n + "…";
+  try {
+    const p = await getLog(n); if (tok !== loadTok) return;
+    L = p; S.n = n; S.t = t === undefined ? Math.max(0, L.fm * L.dt - 1) : clamp(t, 0, L.T - 0.06);
+    applyRef(); renderCards();
+    $("logsel").value = String(n); const b = $("badge"), kd = kind(L.o), col = C(kd.tok); b.textContent = kd.label; b.style.color = col;
+    $("status").textContent = ""; loading = false;
+    try { if (location.hash !== "#log-" + n) history.replaceState(null, "", "#log-" + n); } catch (e) { /* hash is a convenience only */ }
+    const nx = stepLog(n, 1); if (nx !== n && !cache.has(nx)) getLog(nx).catch(() => {});
+  } catch (e) { if (tok === loadTok) { $("status").textContent = "Could not load log " + n + " (" + e.message + "). Pick it again to retry."; loading = false; } }
+}
+
+/* ---------- loop and controls ---------- */
+function draw() {
+  const f = L ? clamp(S.t / L.dt, 0, L.N - 1.001) : 0;
+  renderOv(); render3d(f); renderCross(f); renderChart(); renderSide(f); renderReadout(f);
+  if (L) $("tscrub").value = Math.round(S.t / L.T * 1000);
+}
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (L && S.play && !loading) {
+    const still = at(L.vs, S.t / L.dt) < 0.15;
+    S.t += dt * S.rate * (S.skip && still ? 8 : 1);
+    if (S.t >= L.T - 0.06) { if (S.auto) { openLog(L.n >= OV.last ? OV.first : stepLog(L.n, 1)); } else S.t = Math.max(0, L.fm * L.dt - 1); }
+  }
+  draw();
+}
+function setPlay(p) { S.play = p; $("play").textContent = p ? "Pause" : "Play"; }
+$("play").onclick = () => setPlay(!S.play);
+$("rate").onchange = e => { S.rate = +e.target.value; };
+$("tscrub").oninput = e => { if (L) S.t = +e.target.value / 1000 * L.T; };
+$("kx").oninput = e => { S.k = +e.target.value; $("kxo").textContent = S.k; };
+$("prev").onclick = () => openLog(stepLog(S.n, -1));
+$("next").onclick = () => openLog(stepLog(S.n, 1));
+$("logsel").onchange = e => openLog(+e.target.value);
+$("refsel").onchange = e => { S.ref = e.target.value; if (L) { applyRef(); renderCards(); } };
+$("auto").onchange = e => { S.auto = e.target.checked; };
+$("skip").onchange = e => { S.skip = e.target.checked; };
+document.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => { Object.assign(S, CAMS[b.dataset.cam]); document.querySelectorAll("[data-cam]").forEach(x => x.classList.toggle("on", x === b)); });
+let drag = null;
+cv.c3d.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, az: S.az, el: S.el }; cv.c3d.setPointerCapture(e.pointerId); });
+cv.c3d.addEventListener("pointermove", e => { if (!drag) return; S.az = drag.az - (e.clientX - drag.x) * 0.4; S.el = clamp(drag.el + (e.clientY - drag.y) * 0.3, -5, 80); document.querySelectorAll("[data-cam]").forEach(x => x.classList.remove("on")); });
+cv.c3d.addEventListener("pointerup", () => { drag = null; });
+cv.c3d.addEventListener("wheel", e => { e.preventDefault(); S.d = clamp(S.d * (1 + Math.sign(e.deltaY) * 0.08), 2.5, 16); }, { passive: false });
+const scrubTo = e => { if (!L) return; const r = cv.cch.getBoundingClientRect(); S.t = clamp((e.clientX - r.left - ML) / (r.width - ML - MR), 0, 1) * L.T; };
+let scrubbing = false;
+cv.cch.addEventListener("pointerdown", e => { scrubbing = true; cv.cch.setPointerCapture(e.pointerId); setPlay(false); scrubTo(e); });
+cv.cch.addEventListener("pointermove", e => { if (scrubbing) scrubTo(e); });
+cv.cch.addEventListener("pointerup", () => { scrubbing = false; });
+addEventListener("resize", fit);
+addEventListener("keydown", e => {
+  if (!L || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target.tagName)) return;
+  if (e.key === " ") { e.preventDefault(); setPlay(!S.play); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); S.t = clamp(S.t + 1, 0, L.T - 0.06); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); S.t = clamp(S.t - 1, 0, L.T - 0.06); }
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { ovDirty = true; });
+addEventListener("hashchange", () => { const m = /^#log-(\d+)$/.exec(location.hash); if (m && OV && +m[1] !== S.n) openLog(+m[1]); });
+
+async function start(saved) {
+  fit(); requestAnimationFrame(frame);
+  try {
+    const res = await fetch("data/overview.json"); if (!res.ok) throw new Error("HTTP " + res.status);
+    OV = await res.json();
+  } catch (e) { $("status").textContent = "Could not load the run overview (" + e.message + ")."; return; }
+  S.n = OV.first;
+  $("ovtitle").textContent = "Whole run, logs " + OV.first + " to " + OV.last + " (" + Math.round(OV.total / 60) + " minutes)";
+  $("ovlegend").innerHTML = REG_ORDER.map(k => "<span style=\"color:" + C(REG[k].tok) + "\"><i class=\"box\"></i>" + REG[k].label + "</span>").join("") + "<span><span style=\"color: var(--bump)\">&#9660;</span> shoot</span><span><i style=\"border-color: var(--good)\"></i>weld mark 8 m or more after the last</span><span><i style=\"border-color: var(--bad)\"></i>weld mark closer than 8 m</span>";
+  $("ovinfo").textContent = defaultInfo;
+  $("logsel").innerHTML = OV.logs.map(l => "<option value=\"" + l.n + "\">" + l.n + " · " + kind(l).label + "</option>").join("");
+  renderSummary();
+  const restored = !!(saved && typeof saved.n === "number");
+  if (restored) { Object.assign(S, saved); S.play = !!saved.play; }
+  const hm = /^#log-(\d+)$/.exec(location.hash); if (hm) S.n = +hm[1];
+  $("rate").value = String(S.rate); $("kx").value = S.k; $("kxo").textContent = S.k; $("auto").checked = S.auto; $("skip").checked = S.skip; setPlay(S.play);
+  await openLog(S.n, restored && !hm ? S.t : undefined);
+}
+start({});
+})();
+</script>
+</body>
+</html>
