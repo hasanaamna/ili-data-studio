@@ -420,7 +420,7 @@ class Viewer(QWidget):
             return
         segs_x, segs_y = [], []
         for it in self.pipebook.items:
-            s, e = self.pipebook.rel(it)
+            s, e = self.pipebook.odo_rel(it)
             c0, c1 = self._metres_to_counter(s), self._metres_to_counter(e)
             if c0 is None or c1 is None:
                 continue
