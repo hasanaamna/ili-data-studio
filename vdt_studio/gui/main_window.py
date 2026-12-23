@@ -357,6 +357,7 @@ class MainWindow(QMainWindow):
             return
         d = dialogs.DistanceDialog(self.run, self.store, self.dist, self.pipebook, self)
         if d.exec() == QDialog.Accepted:
+            self.runmap.sync_scale()                       # the pipe book takes the odometer scale only for the odometer table
             self.viewer.redraw()
             self.marks.refresh()
             self._info()

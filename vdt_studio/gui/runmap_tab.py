@@ -59,6 +59,7 @@ class RunMapTab(QWidget):
         self._rows = []                             # (counter, metres) of the list rows
         self.weld_rows = []                         # (counter, metres, gap to the previous mark, class) of the weld marks
         self._scale_note = ""
+        self._scale = 1.0                           # odometer metres per pipe book metre, as drawn on this map
         self._hc = self._hc_model = None
         self._build()
 
@@ -190,6 +191,7 @@ class RunMapTab(QWidget):
     # ------------------------------------------------------------------------------------------ run
     def set_run(self, run, store, pipebook):
         self.run, self.store, self.pipebook = run, store, pipebook
+        self._scale, self._scale_note = 1.0, ""
         self.model = None
         self._dirty = True
         if self.isVisible():
@@ -198,9 +200,24 @@ class RunMapTab(QWidget):
             self._message("")
 
     def set_pipebook(self, pipebook):
+        if pipebook is not self.pipebook:
+            self._scale, self._scale_note = 1.0, ""      # a different pipe book: its own scale
         self.pipebook = pipebook
         if self.model is not None:
             self._pipebook_changed()
+
+    def _shared(self):
+        """True while the Studio's own distance IS the odometer table.  Only then the pipe book of the data viewer, the marks
+        table and Auto-match takes the odometer scale; with another distance method (anchors, an odometer column) their pipe
+        book positions stay as they are and the scale is used on this map only."""
+        d = getattr(self.main, "dist", None)
+        return d is not None and getattr(d, "method", None) == "table"
+
+    def sync_scale(self):
+        """The distance method changed: give the shared pipe book the map's scale (or take it away) and redraw the viewer."""
+        if self.pipebook is not None:
+            self.pipebook.scale = self._scale if self._shared() else 1.0
+            self.main.viewer.redraw()
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -409,7 +426,7 @@ class RunMapTab(QWidget):
             return []
         out = []
         for b in pb.bends():
-            s, e = pb.odo_rel(b)
+            s, e = (v * self._scale for v in pb.rel(b))
             if -20.0 <= (s + e) / 2 <= self.model.total_m + 20.0:
                 out.append((b, s, e))
         return out
@@ -447,11 +464,12 @@ class RunMapTab(QWidget):
             saved = (self.run.get("pipebook") or {}).get("scale")
             self.sp_scale.blockSignals(True)
             if saved:
-                pb.scale = float(saved)
+                self._scale = float(saved)
                 self._scale_note = "saved scale"
-            elif pb.scale == 1.0:
+            elif self._scale == 1.0:
                 self._fit(save=False)
-            self.sp_scale.setValue(pb.scale)
+            pb.scale = self._scale if self._shared() else 1.0
+            self.sp_scale.setValue(self._scale)
             self.sp_scale.blockSignals(False)
         self._draw_pipebook()
         self._fill_info()
@@ -466,7 +484,9 @@ class RunMapTab(QWidget):
             self._scale_note = "no turns to fit to"
             return
         sc, mean_d, hit, n = r
-        pb.scale = sc
+        self._scale = sc
+        if self._shared():
+            pb.scale = sc
         self._scale_note = f"fitted: {hit} of {n} pipe book bends within 15 m of a turn found (mean {mean_d:.0f} m)"
         self.sp_scale.blockSignals(True)
         self.sp_scale.setValue(sc)
@@ -490,7 +510,9 @@ class RunMapTab(QWidget):
     def _scale_edited(self, v):
         if self.pipebook is None:
             return
-        self.pipebook.scale = float(v)
+        self._scale = float(v)
+        if self._shared():
+            self.pipebook.scale = self._scale
         self._scale_note = "set by hand"
         self._save_scale()
         self._pipebook_changed_after_scale()
@@ -502,7 +524,7 @@ class RunMapTab(QWidget):
 
     def _save_scale(self):
         pbm = dict(self.run.get("pipebook") or {})
-        pbm["scale"] = float(self.pipebook.scale)
+        pbm["scale"] = float(self._scale)
         self.run.set("pipebook", pbm)
 
     # ------------------------------------------------------------------------------------------ texts and list
@@ -516,7 +538,7 @@ class RunMapTab(QWidget):
                     f"{cnt['short']} between 8 and 10 m, {cnt['long']} between 14 and 18 m, {cnt['gap']} after a gap of 18 m or more.")
         if self.pipebook is not None:
             exp = self._expected_bends()
-            txt += f"  Pipe book: {len(exp)} bends in this run at scale {self.pipebook.scale:.3f} ({self._scale_note or 'default'})."
+            txt += f"  Pipe book: {len(exp)} bends in this run at scale {self._scale:.3f} ({self._scale_note or 'default'})."
         self.lbl_info.setText(txt)
 
     def _fill_list(self, *_):

@@ -207,7 +207,8 @@ def test_the_run_map_tab_draws_and_answers_the_mouse(built, tmp_path):
     run, wheels = built
     builder.build(run.dir, wheel_dir=wheels)
     opened = []
-    main = SimpleNamespace(viewer=SimpleNamespace(redraw=lambda: None), open_in_viewer=opened.append, load_pipebook=lambda: None)
+    main = SimpleNamespace(viewer=SimpleNamespace(redraw=lambda: None), open_in_viewer=opened.append, load_pipebook=lambda: None,
+                           dist=SimpleNamespace(method="table"))
     store = MarkStore(str(tmp_path / "marks.json"))
     for c in (3000, 9000, 12000):
         store.add(Mark("GIRTH_WELD", c))
@@ -231,5 +232,42 @@ def test_the_run_map_tab_draws_and_answers_the_mouse(built, tmp_path):
     pb.items = [PBItem("PIPE 1", "BEND", 5.0, 17.0, "8 deg bend")]
     tab.set_pipebook(pb)
     assert tab.sp_scale.isEnabled() and "Pipe book" in tab.lbl_info.text()
+    tab.hide()
+    tab.close()
+
+
+def test_the_pipe_book_scale_reaches_the_viewer_only_for_the_odometer_table(built, tmp_path):
+    """With anchors (or an odometer column) as the Studio's distance the viewer's pipe book keeps its own metres; only the
+    odometer table gets the odometer scale.  The map itself always draws with the scale."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from types import SimpleNamespace
+    from vdt_studio.features.marks import MarkStore
+    from vdt_studio.features.pipebook import PBItem
+    from vdt_studio.gui.runmap_tab import RunMapTab
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    run, wheels = built
+    builder.build(run.dir, wheel_dir=wheels)
+    main = SimpleNamespace(viewer=SimpleNamespace(redraw=lambda: None), open_in_viewer=lambda c: None, load_pipebook=lambda: None,
+                           dist=SimpleNamespace(method="anchors"))
+    tab = RunMapTab(main)
+    tab.resize(1000, 700)
+    tab.set_run(run, MarkStore(str(tmp_path / "marks.json")), None)
+    tab.reload()
+    pb = Pipebook([], 0.0)
+    pb.items = [PBItem("PIPE 1", "BEND", 5.0, 17.0, "8 deg bend")]
+    tab.set_pipebook(pb)
+    tab._scale_edited(0.9)
+    assert tab._scale == pytest.approx(0.9) and pb.scale == 1.0              # anchors: the viewer's pipe book is untouched
+    assert tab._expected_bends()[0][1] == pytest.approx(5.0 * 0.9)           # but the map draws it scaled
+    main.dist.method = "table"
+    tab.sync_scale()
+    assert pb.scale == pytest.approx(0.9)
+    tab._scale_edited(0.95)
+    assert pb.scale == pytest.approx(0.95)
+    assert run.get("pipebook")["scale"] == pytest.approx(0.95)               # saved for the next time
+    main.dist.method = "none"
+    tab.sync_scale()
+    assert pb.scale == 1.0 and tab._scale == pytest.approx(0.95)
     tab.hide()
     tab.close()
