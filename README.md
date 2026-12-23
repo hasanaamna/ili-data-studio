@@ -9,6 +9,9 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
   (500+ files / 50M+ rows on an 8 GB laptop).
 * Viewer: one data log per screen, Next/Prev, whole-run overview, zoom/pan, normal / amplified signal,
   red-dot anomalies, sensor repair for display, roll/pitch/yaw strip, pipe book lane + next-bend bar.
+* Tool motion tab (View > Tool motion replay, Ctrl+2): how the tool moved log by log, in 2D and 3D. Speed from the
+  odometer wheels, stops and "stuck and shoot" restarts, lurching, the all-sensor bumps and your weld marks, with a
+  whole-run overview. Built once per run into `<run>/motion`; the run's own files are never changed.
 * Feature marking (launcher, receiver, bends, welds, valves, tees, AGMs, dents, custom) with clock position,
   pipe book matching, bend / weld suggestions to confirm.
 * Distance from odometer or from anchors (launcher + bends matched to the pipe book).
@@ -27,7 +30,9 @@ vdt_studio/
   processing/ distance.py, sensors.py (repair, amplify, anomalies), detect.py (bend / weld suggestions, clock)
   features/   marks.py, pipebook.py
   export/     exporters.py (CSV, PDF)
-  gui/        main_window.py, viewer.py, dialogs.py, workers.py
+  gui/        main_window.py, viewer.py, motion_tab.py, dialogs.py, workers.py
+  motion/     builder.py (tool motion data of a run), server.py (local read-only page server)
+  resources/  manual/ (built-in help), motion/index.html (the 2D / 3D replay page)
   cli.py, app.py, logsetup.py
 tests/        pytest suite (synthetic runs for the 26in and 8in profiles, CSV export format)
 tools/        make_sample_run.py, compare_with_legacy.py, make_builtin_profiles.py, build_manual.py, make_screenshots.py
@@ -56,8 +61,8 @@ The built program never needs the internet.
 
 ## Acceptance checks
 
-* `py -m pytest` : 16 tests (stitch rules, fill/gap, resume, ODO NOT WORKING, second tool size by profile only,
-  CSV export format, distance, repair, suggestions, exports, PDF).
+* `py -m pytest` : 23 tests (stitch rules, fill/gap, resume, ODO NOT WORKING, second tool size by profile only,
+  CSV export format, distance, repair, suggestions, exports, PDF, tool motion data / server / page).
 * `tools\compare_with_legacy.py <new EGP26_LOG_NNN.csv> <old EGP26_LOG_NNN.csv>` : compares an export with the
   earlier EGP26_STITCHED output. Checked on the 17 km run, raw logs 201 and 202 (202 = the log where the ODO MCU
   stops): 82 columns x 90,063 rows identical.

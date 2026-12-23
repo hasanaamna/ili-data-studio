@@ -11,6 +11,7 @@ VDT ILI Data Studio is offline Windows software for in-line inspection (ILI) too
 | Describe the tool | Tools > Tool profiles | a profile file (JSON) per tool type / size |
 | Import a run | File > Import raw data | a run folder with the stitched data |
 | View the data | main window | one data log (one raw file, about 60 s) per screen, or the whole run |
+| See how the tool moved | main window, tab Tool motion (2D / 3D) | speed, stops, lurching and "stuck and shoot" per log, with the all-sensor bumps and your weld marks |
 | Mark features | Features / marks panel | launcher, receiver, bends, welds, valves, tees, AGMs, dents ... |
 | Calibrate distance | Tools > Distance calibration | metres from the launcher for every counter |
 | Export | File > Export | stitched CSV, feature list, bend list, distance anchors, PDF report |
@@ -163,6 +164,19 @@ Display panel (left):
 
 ![Amplified signal with anomaly dots](img/02_viewer_amplified.png)
 
+### 5.1 Tool motion (2D / 3D)
+
+The second tab of the main window, **Tool motion (2D / 3D)** (View > Tool motion replay, **Ctrl+2**; **Ctrl+1** goes back to the Data viewer), shows how the tool moved through the pipe, log by log, and how its speed relates to the bumps that appear on all sensors at once and to your weld marks.
+
+1. First time for a run: press **Build tool motion data**. The Studio reads every data log once (about a minute for 150 logs) and keeps the result in the run's `motion` folder. The run's own files and `marks.json` are not changed.
+2. Speed comes from the four odometer wheels. If the run has the wheel counters as columns (the CSV export profile) they are read from the run. For raw MCU runs the Studio asks for the folder that holds the `DataLogs-N.csv` copies (columns ODDO1 to ODDO4) and remembers it.
+3. The top of the page shows the whole run: speed, the strongest all-sensor bump of every log and the weld marks. Click anywhere on these strips to open that moment below, or pick a log in the list. **Prev / Next**, the play button, the replay speed and the camera (Behind, Side, Orbit) are on the page.
+4. Below you find the 3D view of the tool in the pipe, a cross-section, the speed / ahead-or-behind / all-sensor curves against time, a 2D side view along the line with the weld marks, and a summary in numbers for the log.
+
+How to read it: **stuck and shoot** is a restart after a stop of one second or more that reaches 3 m/s within 6 s. A weld mark is called **close** when it is less than 8 m after the previous one (two pipe joints are about 12 m apart). Wheel slip is not removed, so a log where the wheels turn but the arms hardly move is shown as "wheels only".
+
+If you change weld marks, the tab tells you that the replay is out of date; press **Rebuild...** (it can also use another wheel data folder). The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.
+
 ## 6. Marking features
 
 ![Marks, pipe book lane and distance axis](img/03_viewer_marks_pipebook.png)
@@ -256,6 +270,8 @@ VDT_ILI_Studio_CLI.exe --cli export "E:\Run\EGP26_RUN" --out "E:\Run\EXPORT" --f
 | Rows say ODO NOT WORKING | The odometer file is missing or past the profile's last good odometer file. Use Anchors distance. |
 | Distance axis shows nothing | Set up Tools > Distance calibration (at least the launcher and one more anchor). |
 | Import stopped (power cut, cancel) | Start the same import again: finished files are kept. |
+| Tool motion tab asks for a wheel data folder | The raw MCU files have no wheel counters in the profile columns. Choose the folder with the DataLogs-N.csv copies (ODDO1 to ODDO4). |
+| Tool motion tab says the weld marks have changed | Press Rebuild... to read the logs again with the new marks. |
 | Something else goes wrong | Tools > Open log folder and send the newest log file and the run's run.log to VDT. |
 
 ## 11. Data format reference
@@ -299,4 +315,5 @@ SerialNo (restarts per log), ROLL, PITCH, YAW, ODDO1, ODDO1_SPEED, ODDO2, ODDO2_
 | Ctrl+D | distance calibration |
 | Ctrl+P | tool profiles |
 | C / F11 | chart only / full screen |
+| Ctrl+1 / Ctrl+2 | Data viewer tab / Tool motion (2D / 3D) tab |
 | F1 | this manual |

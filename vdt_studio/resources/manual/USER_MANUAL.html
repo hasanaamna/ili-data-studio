@@ -31,6 +31,11 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 <td>one data log (one raw file, about 60 s) per screen, or the whole run</td>
 </tr>
 <tr>
+<td>See how the tool moved</td>
+<td>main window, tab Tool motion (2D / 3D)</td>
+<td>speed, stops, lurching and "stuck and shoot" per log, with the all-sensor bumps and your weld marks</td>
+</tr>
+<tr>
 <td>Mark features</td>
 <td>Features / marks panel</td>
 <td>launcher, receiver, bends, welds, valves, tees, AGMs, dents ...</td>
@@ -254,6 +259,16 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 </tbody>
 </table>
 <p><p><img src="img/02_viewer_amplified.png" width="900"><br><i>Amplified signal with anomaly dots</i></p></p>
+<h3>5.1 Tool motion (2D / 3D)</h3>
+<p>The second tab of the main window, <strong>Tool motion (2D / 3D)</strong> (View &gt; Tool motion replay, <strong>Ctrl+2</strong>; <strong>Ctrl+1</strong> goes back to the Data viewer), shows how the tool moved through the pipe, log by log, and how its speed relates to the bumps that appear on all sensors at once and to your weld marks.</p>
+<ol>
+<li>First time for a run: press <strong>Build tool motion data</strong>. The Studio reads every data log once (about a minute for 150 logs) and keeps the result in the run's <code>motion</code> folder. The run's own files and <code>marks.json</code> are not changed.</li>
+<li>Speed comes from the four odometer wheels. If the run has the wheel counters as columns (the CSV export profile) they are read from the run. For raw MCU runs the Studio asks for the folder that holds the <code>DataLogs-N.csv</code> copies (columns ODDO1 to ODDO4) and remembers it.</li>
+<li>The top of the page shows the whole run: speed, the strongest all-sensor bump of every log and the weld marks. Click anywhere on these strips to open that moment below, or pick a log in the list. <strong>Prev / Next</strong>, the play button, the replay speed and the camera (Behind, Side, Orbit) are on the page.</li>
+<li>Below you find the 3D view of the tool in the pipe, a cross-section, the speed / ahead-or-behind / all-sensor curves against time, a 2D side view along the line with the weld marks, and a summary in numbers for the log.</li>
+</ol>
+<p>How to read it: <strong>stuck and shoot</strong> is a restart after a stop of one second or more that reaches 3 m/s within 6 s. A weld mark is called <strong>close</strong> when it is less than 8 m after the previous one (two pipe joints are about 12 m apart). Wheel slip is not removed, so a log where the wheels turn but the arms hardly move is shown as "wheels only".</p>
+<p>If you change weld marks, the tab tells you that the replay is out of date; press <strong>Rebuild...</strong> (it can also use another wheel data folder). The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.</p>
 <h2>6. Marking features</h2>
 <p><p><img src="img/03_viewer_marks_pipebook.png" width="900"><br><i>Marks, pipe book lane and distance axis</i></p></p>
 <ol>
@@ -378,6 +393,14 @@ VDT_ILI_Studio_CLI.exe --cli export &quot;E:\Run\EGP26_RUN&quot; --out &quot;E:\
 <td>Start the same import again: finished files are kept.</td>
 </tr>
 <tr>
+<td>Tool motion tab asks for a wheel data folder</td>
+<td>The raw MCU files have no wheel counters in the profile columns. Choose the folder with the DataLogs-N.csv copies (ODDO1 to ODDO4).</td>
+</tr>
+<tr>
+<td>Tool motion tab says the weld marks have changed</td>
+<td>Press Rebuild... to read the logs again with the new marks.</td>
+</tr>
+<tr>
 <td>Something else goes wrong</td>
 <td>Tools &gt; Open log folder and send the newest log file and the run's run.log to VDT.</td>
 </tr>
@@ -479,6 +502,10 @@ VDT_ILI_Studio_CLI.exe --cli export &quot;E:\Run\EGP26_RUN&quot; --out &quot;E:\
 <tr>
 <td>C / F11</td>
 <td>chart only / full screen</td>
+</tr>
+<tr>
+<td>Ctrl+1 / Ctrl+2</td>
+<td>Data viewer tab / Tool motion (2D / 3D) tab</td>
 </tr>
 <tr>
 <td>F1</td>
