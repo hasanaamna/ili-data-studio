@@ -148,7 +148,7 @@ Copy the whole run folder to move a run to another laptop. Open it with **File >
 - The top bar: **Prev log / Next log** (or PageUp / PageDown, Left / Right), the data log list (logs where the odometer is not working are tagged), **Whole run** (every Nth row of the run), **Mark mode (M)**, **Box zoom**, **Reset view**.
 - The main chart shows every sensor as a line, in ring order, coloured by MCU. NOT USED sensors are grey.
 - The strip below shows roll, pitch and yaw as the change from the start of the shown data (degrees).
-- Mouse: wheel = zoom, drag = pan, right-click = more options. The status bar shows the counter, data log, raw counter, distance, sensor and clock position under the mouse.
+- Mouse: wheel = zoom, drag = pan, right-click = more options. The status bar shows the counter, data log, raw counter, distance, odometer distance, sensor and clock position under the mouse. A yellow label with the odometer distance (for example `odo 660.18 m`) and a dashed line follow the pointer over the sensor chart and the turn strip (chapter 5.2).
 - **View > Chart only** (C) hides the side panels; **F11** is full screen.
 
 Display panel (left):
@@ -176,6 +176,14 @@ The second tab of the main window, **Tool motion (2D / 3D)** (View > Tool motion
 How to read it: **stuck and shoot** is a restart after a stop of one second or more that reaches 3 m/s within 6 s. A weld mark is called **close** when it is less than 8 m after the previous one (two pipe joints are about 12 m apart). Wheel slip is not removed, so a log where the wheels turn but the arms hardly move is shown as "wheels only".
 
 If you change weld marks, the tab tells you that the replay is out of date; press **Rebuild...** (it can also use another wheel data folder). The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.
+
+### 5.2 Odometer distance under the mouse pointer
+
+Move the mouse over the sensor chart or the roll / pitch / yaw strip and the yellow label shows how far the tool had travelled at that point, for example `odo 660.18 m`. The same number is in the status bar. The dashed line marks the position.
+
+- 0 m is the first row of the run. The distance comes from the odometer wheels: every 0.1 s the fastest of the four wheels is added, but only while the sensor arms really move. The wheels also count while the tool stands still (stuck, or vibrating) and some wheels over- or under-count at high speed, so counting the raw wheel values would give a much longer run.
+- It needs the wheel counters. A run from raw MCU files has them only in the `DataLogs-N.csv` copies, so the number appears after **Build tool motion data** (chapter 5.1), which writes `motion/odo.npz` in the run folder. Until then the status bar says `odo: not built yet`. If the run has a distance calibration (chapter 7) and no odometer table, the label shows that distance instead.
+- It is accurate to a few percent (wheel size and slip), not to centimetres, and it stands still while the tool stands still. Compare it with the pipe book only as a guide: use the weld spacing and the bends to place a pipe.
 
 ## 6. Marking features
 
@@ -272,6 +280,7 @@ VDT_ILI_Studio_CLI.exe --cli export "E:\Run\EGP26_RUN" --out "E:\Run\EXPORT" --f
 | Import stopped (power cut, cancel) | Start the same import again: finished files are kept. |
 | Tool motion tab asks for a wheel data folder | The raw MCU files have no wheel counters in the profile columns. Choose the folder with the DataLogs-N.csv copies (ODDO1 to ODDO4). |
 | Tool motion tab says the weld marks have changed | Press Rebuild... to read the logs again with the new marks. |
+| The status bar says `odo: not built yet` and no label follows the mouse | Open the Tool motion tab and press Build tool motion data; the same build writes the odometer distance. |
 | Something else goes wrong | Tools > Open log folder and send the newest log file and the run's run.log to VDT. |
 
 ## 11. Data format reference

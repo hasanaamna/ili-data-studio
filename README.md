@@ -11,7 +11,8 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
   red-dot anomalies, sensor repair for display, roll/pitch/yaw strip, pipe book lane + next-bend bar.
 * Tool motion tab (View > Tool motion replay, Ctrl+2): how the tool moved log by log, in 2D and 3D. Speed from the
   odometer wheels, stops and "stuck and shoot" restarts, lurching, the all-sensor bumps and your weld marks, with a
-  whole-run overview. Built once per run into `<run>/motion`; the run's own files are never changed.
+  whole-run overview. Built once per run into `<run>/motion`; the run's own files are never changed. The same build
+  writes the odometer distance of every row, which the viewer shows next to the mouse pointer (`odo 660.18 m`).
 * Feature marking (launcher, receiver, bends, welds, valves, tees, AGMs, dents, custom) with clock position,
   pipe book matching, bend / weld suggestions to confirm.
 * Distance from odometer or from anchors (launcher + bends matched to the pipe book).
@@ -61,8 +62,8 @@ The built program never needs the internet.
 
 ## Acceptance checks
 
-* `py -m pytest` : 23 tests (stitch rules, fill/gap, resume, ODO NOT WORKING, second tool size by profile only,
-  CSV export format, distance, repair, suggestions, exports, PDF, tool motion data / server / page).
+* `py -m pytest` : 25 tests (stitch rules, fill/gap, resume, ODO NOT WORKING, second tool size by profile only,
+  CSV export format, distance, repair, suggestions, exports, PDF, tool motion data / odometer table / server / page).
 * `tools\compare_with_legacy.py <new EGP26_LOG_NNN.csv> <old EGP26_LOG_NNN.csv>` : compares an export with the
   earlier EGP26_STITCHED output. Checked on the 17 km run, raw logs 201 and 202 (202 = the log where the ODO MCU
   stops): 82 columns x 90,063 rows identical.
