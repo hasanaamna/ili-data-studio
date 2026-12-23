@@ -64,14 +64,14 @@ class Viewer(QWidget):
         lay.setContentsMargins(2, 2, 2, 2)
         # navigation bar
         nav = QHBoxLayout()
-        self.btn_prev = QPushButton("â—€ Prev log")
-        self.btn_next = QPushButton("Next log â–¶")
+        self.btn_prev = QPushButton("◀ Prev log")
+        self.btn_next = QPushButton("Next log ▶")
         self.cmb_file = QComboBox()
         self.cmb_file.setMinimumWidth(260)
         self.btn_over = QPushButton("Whole run")
         self.btn_over.setCheckable(True)
         self.btn_over.setToolTip("Show the whole run (every Nth row) instead of one data log")
-        self.btn_mark = QPushButton("âœŽ Mark mode (M)")
+        self.btn_mark = QPushButton("✎ Mark mode (M)")
         self.btn_mark.setCheckable(True)
         self.btn_zoom = QPushButton("Box zoom")
         self.btn_zoom.setCheckable(True)
@@ -175,7 +175,7 @@ class Viewer(QWidget):
         f.addRow("Line width", self.sp_width)
         f.addRow(self.chk_repair)
         f.addRow(self.chk_dots)
-        f.addRow("Dots > NÃ—std", self.sp_nstd)
+        f.addRow("Dots > N×std", self.sp_nstd)
         f.addRow("X axis", self.cmb_axis)
         f.addRow(self.chk_turn)
         btn = QPushButton("Apply")
@@ -457,7 +457,7 @@ class Viewer(QWidget):
         if b is None:
             self.lbl_next.setText(f"View centre {d:,.1f} m - no pipe book bend ahead")
         else:
-            self.lbl_next.setText(f"View centre {d:,.1f} m  â†’  next pipe book bend {b.ref} ({b.text}) in {ahead:,.1f} m")
+            self.lbl_next.setText(f"View centre {d:,.1f} m  →  next pipe book bend {b.ref} ({b.text}) in {ahead:,.1f} m")
 
     # ------------------------------------------------------------------ marks
     def draw_marks(self):
