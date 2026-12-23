@@ -12,6 +12,9 @@ For every data log of the run it works out how the tool moved:
 and a whole-run overview with a short plain-language summary.  The result is written as JSON to
 <run>/motion/data/ and is shown by resources/motion/index.html.  The run's own files are never changed.
 
+It also writes <run>/motion/odo.npz, the odometer distance (m) of every COUNTER of the run (OdoTable), which the
+data viewer shows under the mouse pointer.
+
 The wheel counters (mm) come either from the run itself (profiles with ODO1..ODO4 distance columns) or from
 the CSV copies of the data logs (DataLogs-N.csv, columns ODDO1..ODDO4).
 """
@@ -42,6 +45,7 @@ MIN_TRAVEL = 5.0       # m: a log with less travel than this is "hardly moving"
 WHEEL_COLS = ["ODDO1", "ODDO2", "ODDO3", "ODDO4"]
 CHUNK = 10             # logs per data file
 MOTION_DIR = "motion"
+ODO_FILE = "odo.npz"   # odometer distance of every COUNTER of the run (see OdoTable)
 
 
 class MotionError(Exception):
@@ -98,6 +102,73 @@ def marks_signature(run_dir):
         return [st.st_size, int(st.st_mtime)]
     except OSError:
         return None
+
+
+# --------------------------------------------------------------------------------------------- odometer distance
+def odo_path(run_dir) -> str:
+    return os.path.join(motion_dir(run_dir), ODO_FILE)
+
+
+class OdoTable:
+    """Odometer distance (m) at every COUNTER of a run, from the wheel counters.
+
+    The wheels also count while the tool stands still (and some wheels over- or under-count when it runs fast), so
+    the distance is summed per 0.1 s block from the fastest wheel, and only while the sensor arms really move.
+    0 m is the first row of the run.  Between the table points the distance is interpolated.
+    """
+
+    def __init__(self, counters, metres, info=None):
+        self.counters = np.asarray(counters, np.float64)
+        self.metres = np.asarray(metres, np.float64)
+        self.info = dict(info or {})
+
+    def at(self, counter):
+        """Distance in metres at a COUNTER (number or array); beyond the ends of the run the first / last value."""
+        return np.interp(np.asarray(counter, np.float64), self.counters, self.metres)
+
+    @property
+    def total(self) -> float:
+        return float(self.metres[-1]) if len(self.metres) else 0.0
+
+
+def load_odo(run_dir):
+    """The run's odometer distance table (written by build()), or None when it has not been built."""
+    path = odo_path(run_dir)
+    if not os.path.exists(path):
+        return None
+    try:
+        with np.load(path) as z:
+            c, m = z["counter"], z["metres"]
+            info = {k: str(z[k]) for k in ("built", "wheels") if k in z.files}
+    except Exception as e:                                          # damaged file: the viewer simply shows no odometer
+        log.warning("odometer distance table %s could not be read: %s", path, e)
+        return None
+    if len(c) < 2 or len(c) != len(m):
+        return None
+    return OdoTable(c, m, info)
+
+
+def _write_odo(run, d_state, wheels, built):
+    """Writes <run>/motion/odo.npz from the per-log distance tables collected while the logs were read."""
+    parts = d_state.get("odo", {})
+    cs, ms = [], []
+    for f in run.files:
+        t = parts.get(f["n"])
+        if t is not None:
+            cs.append(np.asarray(t[0], np.int64) + int(f["offset"]))
+            ms.append(np.asarray(t[1], np.float64))
+    if not cs:
+        return None
+    c, m = np.concatenate(cs), np.concatenate(ms)
+    keep = np.concatenate([[True], np.diff(c) > 0])                # the points must run forward
+    c, m = c[keep], np.maximum.accumulate(m[keep])
+    mdir = motion_dir(run.dir)
+    os.makedirs(mdir, exist_ok=True)
+    path = odo_path(run.dir)
+    tmp = path + ".tmp.npz"
+    np.savez_compressed(tmp, counter=c, metres=m, built=built, wheels=wheels.describe())
+    os.replace(tmp, path)
+    return float(m[-1])
 
 
 # --------------------------------------------------------------------------------------------- wheels
@@ -299,6 +370,7 @@ def _log_record(n, S, odo, imu, roll_sd, pitch_sd, p, pool, marks, d_state):
         gap = None if d_state["last"] is None else round(D - d_state["last"], 1)
         d_state["last"] = D
         mlist.append({"i": int(m["row"] // W), "gap": gap, "s": round(m["s"], 1), "hi": m["hi"], "auto": m["auto"]})
+    d_state.setdefault("odo", {})[n] = (xs, cum)             # rows of this log and the running distance there (for OdoTable)
     d_state["D"] = float(cum[-1])
 
     # -- statistics
@@ -616,6 +688,7 @@ def build(run_dir, wheel_dir=None, progress=None, cancel=None):
     meta = {"version": DATA_VERSION, "built": ov["meta"]["built"], "logs": len(recs), "first": ov["first"], "last": ov["last"],
             "wheels": {"kind": wheels.kind, "folder": wheels.folder}, "marks": len(marks_all),
             "marks_sig": marks_signature(run.dir), "seconds": round(time.time() - t_start, 1), "warnings": warnings_list[:50]}
+    meta["odo_total_m"] = _write_odo(run, d_state, wheels, ov["meta"]["built"])
     _write(run.dir, ov, recs, meta)
     if wheels.kind == "csv":
         saved["wheel_dir"] = wheels.folder

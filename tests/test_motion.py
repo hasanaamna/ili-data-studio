@@ -102,6 +102,31 @@ def test_wheels_from_the_run_itself(tmp_path):
     assert res["logs"] == 2 and builder.read_meta(r.dir)["wheels"]["kind"] == "run"
     rec = json.load(open(os.path.join(builder.data_dir(r.dir), "logs_010.json")))[0]
     assert np.median(np.array(rec["v"]) / 100.0) == pytest.approx(0.01 * 61.25 * 1500 / 1000, rel=0.05)   # 0.92 m/s
+    odo = builder.load_odo(r.dir)                                          # 2 logs x 4000 rows x 0.6125 mm
+    assert odo.total == pytest.approx(2 * 4000 * 0.6125 / 1000, rel=0.1) and odo.info["wheels"].startswith("the run's own")
+
+
+def test_odometer_distance_table(run26, wheel_dir, tmp_path):
+    assert builder.load_odo(str(tmp_path)) is None                          # nothing built in an empty folder
+    builder.build(run26.dir, wheel_dir=wheel_dir)
+    odo = builder.load_odo(run26.dir)
+    assert odo is not None and odo.counters[0] == 0 and odo.metres[0] == 0.0
+    assert np.all(np.diff(odo.counters) > 0) and np.all(np.diff(odo.metres) >= 0)        # runs forward, never back
+    assert 0.0 < odo.total <= 3 * 1.6 + 0.1                                 # per log the wheels turn 4000 of 6000 rows at 0.4 mm
+    assert builder.read_meta(run26.dir)["odo_total_m"] == pytest.approx(odo.total)
+    assert odo.at(0) == 0.0 and odo.at(-5) == 0.0 and odo.at(10 ** 9) == pytest.approx(odo.total)
+    c = np.array([1000, 5000, 9000])
+    assert odo.at(c).shape == (3,) and np.all(np.diff(odo.at(c)) >= 0)
+    assert odo.info["wheels"].startswith("CSV copies")
+    assert set(os.listdir(os.path.join(run26.dir, "motion"))) >= {"odo.npz", "data", "settings.json"}
+
+
+def test_odometer_table_interpolates_and_a_bad_file_is_ignored(tmp_path):
+    t = builder.OdoTable([0, 100, 200], [0.0, 1.0, 3.0])
+    assert t.at([50, 150, -5, 500]).tolist() == [0.5, 2.0, 0.0, 3.0] and t.total == 3.0
+    os.makedirs(tmp_path / "motion")
+    (tmp_path / "motion" / "odo.npz").write_bytes(b"this is not a table")
+    assert builder.load_odo(str(tmp_path)) is None
 
 
 def test_server_serves_the_page_and_the_data_only(run26):
