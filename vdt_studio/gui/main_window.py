@@ -10,7 +10,7 @@ from PySide6.QtCore import QSettings, Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDockWidget, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
-                               QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget)
+                               QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, COMPANY, __version__
 from ..features.marks import FEATURE_TYPES, MarkStore
@@ -18,6 +18,7 @@ from ..features.pipebook import Pipebook
 from ..processing.distance import DistanceModel
 from ..storage.run import Run
 from . import dialogs
+from .motion_tab import MotionTab
 from .viewer import Viewer
 
 log = logging.getLogger("vdt.gui")
@@ -167,7 +168,13 @@ class MainWindow(QMainWindow):
         self.settings = QSettings("VDT", "ILI Data Studio")
         self.run = self.store = self.dist = self.pipebook = None
         self.viewer = Viewer(self)
-        self.setCentralWidget(self.viewer)
+        self.motion = MotionTab(self)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.viewer, "Data viewer")
+        self.tabs.addTab(self.motion, "Tool motion (2D / 3D)")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.setCentralWidget(self.tabs)
+        self._dock_state = (True, True)
         self.viewer.status.connect(lambda t: self.statusBar().showMessage(t))
         self.viewer.marks_changed.connect(self.marks_changed)
         # docks
@@ -214,11 +221,14 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act(m, "Exit", self.close, "Ctrl+Q")
         v = mb.addMenu("&View")
-        act(v, "Next data log", lambda: self.viewer.step_file(1), "Right")
-        act(v, "Previous data log", lambda: self.viewer.step_file(-1), "Left")
+        act(v, "Data viewer", lambda: self.tabs.setCurrentWidget(self.viewer), "Ctrl+1")
+        act(v, "Tool motion replay (2D / 3D)", lambda: self.tabs.setCurrentWidget(self.motion), "Ctrl+2")
+        v.addSeparator()
+        self.act_next = act(v, "Next data log", lambda: self.viewer.step_file(1), "Right")
+        self.act_prev = act(v, "Previous data log", lambda: self.viewer.step_file(-1), "Left")
         act(v, "Go to data log…", self.goto_file, "Ctrl+G")
         act(v, "Go to counter…", self.goto_counter)
-        act(v, "Chart only (hide panels)", self.chart_only, "C")
+        self.act_chart = act(v, "Chart only (hide panels)", self.chart_only, "C")
         act(v, "Full screen", lambda: self.showNormal() if self.isFullScreen() else self.showFullScreen(), "F11")
         t = mb.addMenu("&Tools")
         act(t, "Tool profiles…", self.profiles, "Ctrl+P")
@@ -259,9 +269,27 @@ class MainWindow(QMainWindow):
                 log.warning("pipebook not loaded: %s", e)
         self.settings.setValue("last_run", self.run.dir)
         self.viewer.set_run(self.run, self.store, self.dist, self.pipebook)
+        self.motion.set_run(self.run)
         self.marks.refresh()
         self._info()
         log.info("opened run %s", self.run.dir)
+
+    def _tab_changed(self, i):
+        """The tool motion tab needs the whole window and the arrow keys; the data viewer's panels come back afterwards."""
+        on_motion = self.tabs.widget(i) is self.motion
+        for a in (self.act_next, self.act_prev, self.act_chart):
+            a.setEnabled(not on_motion)
+        if on_motion:
+            self._dock_state = (self.d_disp.isVisible(), self.d_marks.isVisible())
+            self.d_disp.hide()
+            self.d_marks.hide()
+        else:
+            self.d_disp.setVisible(self._dock_state[0])
+            self.d_marks.setVisible(self._dock_state[1])
+
+    def closeEvent(self, e):
+        self.motion.shutdown()
+        super().closeEvent(e)
 
     def _info(self):
         r = self.run
