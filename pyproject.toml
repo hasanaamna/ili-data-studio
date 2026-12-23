@@ -15,7 +15,7 @@ vdt-studio = "vdt_studio.app:main"
 include = ["vdt_studio*"]
 
 [tool.setuptools.package-data]
-vdt_studio = ["profiles/builtin/*.json", "resources/manual/*", "resources/manual/img/*"]
+vdt_studio = ["profiles/builtin/*.json", "resources/manual/*", "resources/manual/img/*", "resources/motion/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

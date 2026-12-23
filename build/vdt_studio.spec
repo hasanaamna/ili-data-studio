@@ -6,6 +6,9 @@ datas = [
     (os.path.join(ROOT, "vdt_studio", "profiles", "builtin"), os.path.join("vdt_studio", "profiles", "builtin")),
     (os.path.join(ROOT, "vdt_studio", "resources"), os.path.join("vdt_studio", "resources")),
 ]
+# Qt WebEngine (about 150 MB) is left out on purpose to keep the installer small.  The "Tool motion (2D / 3D)" tab then has no
+# embedded view and opens the same replay page (resources/motion, included above) in the web browser instead.  To embed it, remove
+# the two PySide6.QtWebEngine* entries from `excludes` below and rebuild.
 a = Analysis([os.path.join(ROOT, "run_studio.py")], pathex=[ROOT], datas=datas,
              hiddenimports=["pyarrow.vendored.version", "reportlab.graphics.barcode.common"],
              excludes=["tkinter", "matplotlib", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
