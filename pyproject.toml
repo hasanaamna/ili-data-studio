@@ -1,0 +1,21 @@
+[project]
+name = "vdt-ili-studio"
+version = "1.0.0"
+description = "Offline software for in-line inspection tool data (EGP / caliper / MFL) - VDT Pipeline Integrity Solutions"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "pandas>=2.1", "pyarrow>=15", "PySide6>=6.6", "pyqtgraph>=0.13.4", "reportlab>=4.0"]
+
+[project.scripts]
+vdt-studio-cli = "vdt_studio.cli:main"
+
+[project.gui-scripts]
+vdt-studio = "vdt_studio.app:main"
+
+[tool.setuptools.packages.find]
+include = ["vdt_studio*"]
+
+[tool.setuptools.package-data]
+vdt_studio = ["profiles/builtin/*.json", "resources/manual/*", "resources/manual/img/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

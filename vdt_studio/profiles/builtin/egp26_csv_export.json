@@ -1,0 +1,134 @@
+{
+  "profile_version": 1,
+  "name": "26in EGP (AEGP) - VDT CSV export (105 col)",
+  "tool_type": "EGP",
+  "size_inch": 26,
+  "description": "DataLogs-N.csv exported by the VDT logger software: SerialNo (restarts per log), ROLL..TEMP2, Filename, F1H1..F12P4 (P = 0 gap), M1H1..M4P4, ScaledMxH1, Oddometer_count_1..4, ODDO1..4 (mm), max_oddo (mm).",
+  "input": {
+    "format": "csv_export",
+    "file_pattern": "DataLogs-{n}.csv",
+    "counter_column": "SerialNo",
+    "file_column": "Filename",
+    "drop_columns_regex": "^(F\\d+P\\d+|M\\dP\\d)$",
+    "encoding": "latin-1"
+  },
+  "sample_rate_hz": 1500,
+  "file_seconds": 60,
+  "sensors": {
+    "ring_order": [
+      "F1H1",
+      "F1H2",
+      "F1H3",
+      "F1H4",
+      "F2H1",
+      "F2H2",
+      "F2H3",
+      "F2H4",
+      "F3H1",
+      "F3H2",
+      "F3H3",
+      "F3H4",
+      "F4H1",
+      "F4H2",
+      "F4H3",
+      "F4H4",
+      "F5H1",
+      "F5H2",
+      "F5H3",
+      "F5H4",
+      "F6H1",
+      "F6H2",
+      "F6H3",
+      "F6H4",
+      "F7H1",
+      "F7H2",
+      "F7H3",
+      "F7H4",
+      "F8H1",
+      "F8H2",
+      "F8H3",
+      "F8H4",
+      "F9H1",
+      "F9H2",
+      "F9H3",
+      "F9H4",
+      "F10H1",
+      "F10H2",
+      "F10H3",
+      "F10H4",
+      "F11H1",
+      "F11H2",
+      "F11H3",
+      "F11H4",
+      "F12H1",
+      "F12H2",
+      "F12H3",
+      "F12H4"
+    ],
+    "not_used": [
+      "F4H1",
+      "F4H2",
+      "F4H3",
+      "F4H4",
+      "F8H1",
+      "F8H2",
+      "F8H3",
+      "F8H4",
+      "F12H1",
+      "F12H2",
+      "F12H3",
+      "F12H4",
+      "F3H3",
+      "F3H4",
+      "F7H3",
+      "F7H4",
+      "F11H3",
+      "F11H4"
+    ],
+    "ring_closed": true,
+    "unit": "raw counts"
+  },
+  "imu": {
+    "roll": "ROLL",
+    "pitch": "PITCH",
+    "yaw": "YAW"
+  },
+  "odometer": {
+    "mcu": null,
+    "last_file": null,
+    "mm_per_count": 61.25,
+    "distance_columns": [
+      {
+        "name": "ODO1",
+        "column": "Oddometer_count_1",
+        "scale_mm": 61.25
+      },
+      {
+        "name": "ODO2",
+        "column": "Oddometer_count_2",
+        "scale_mm": 61.25
+      },
+      {
+        "name": "ODO3",
+        "column": "Oddometer_count_3",
+        "scale_mm": 61.25
+      },
+      {
+        "name": "ODO4",
+        "column": "Oddometer_count_4",
+        "scale_mm": 61.25
+      },
+      {
+        "name": "MAX",
+        "column": "max_oddo",
+        "scale_mm": 1.0
+      }
+    ],
+    "default": "MAX"
+  },
+  "run": {
+    "launcher_file": 49,
+    "max_fill_rows": 1500,
+    "overview_step": 40
+  }
+}

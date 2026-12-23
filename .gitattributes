@@ -1,0 +1,5 @@
+# The project uses LF line endings; Windows tools may check files out with CRLF.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.ico binary

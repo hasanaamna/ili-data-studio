@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+markdown>=3.5
+pyinstaller>=6.5

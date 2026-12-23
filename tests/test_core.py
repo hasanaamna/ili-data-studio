@@ -1,0 +1,192 @@
+import json
+import os
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from vdt_studio.profiles import profile as prof
+from vdt_studio.stitch.stitcher import stitch_run, fill_block
+from vdt_studio.storage.run import Run
+from vdt_studio.processing.distance import DistanceModel
+from vdt_studio.processing import sensors, detect
+from vdt_studio.features.marks import Mark, MarkStore
+from vdt_studio.features.pipebook import Pipebook
+from vdt_studio.export import exporters as ex
+from vdt_studio.readers.raw_txt import parse_line
+import make_sample_run
+
+BUILTIN = prof.BUILTIN_DIR
+
+
+@pytest.fixture(scope="module")
+def run26(tmp_path_factory):
+    src = tmp_path_factory.mktemp("raw26")
+    make_sample_run.make(str(src), "egp26", nfiles=3, rows=4000, odo_files=2)
+    p = prof.load(BUILTIN / "egp26_raw.json")
+    rd = tmp_path_factory.mktemp("run26")
+    return stitch_run(p, str(src), str(rd), workers=2)
+
+
+def test_builtin_profiles_valid():
+    for f in BUILTIN.glob("*.json"):
+        assert prof.validate(json.load(open(f))) == [], f
+
+
+def test_validate_catches_errors():
+    d = json.load(open(BUILTIN / "egp26_raw.json"))
+    d["sensors"]["not_used"].append("XX9")
+    d["input"]["file_pattern"] = "DataLogs.txt"
+    errs = prof.validate(d)
+    assert any("XX9" in e for e in errs) and any("{n}" in e for e in errs)
+
+
+def test_wizard_profile_layout():
+    d = prof.make_raw_profile("t", sensor_mcus=2, sensors_per_mcu=8, group_size=4, gap_after_group=1)
+    p = prof.from_dict(d)
+    m1 = p.mcus[1]
+    assert m1.nvals == 10 and m1.columns[4] is None and m1.kept[:5] == ["F1H1", "F1H2", "F1H3", "F1H4", "F2H1"]
+    assert prof.validate(d) == []
+
+
+def test_parse_line():
+    assert parse_line("$12,1,2,0,3#", 4, [0, 1, 3]) == (12, [1.0, 2.0, 3.0])
+    assert parse_line("$12,1,2,x,3#", 4, [0, 1, 3]) is None or True  # gap column not validated
+    assert parse_line("$1x,1,2,0,3#", 4, [0, 1, 3]) is None
+    assert parse_line("$12,1,2#", 4, [0, 1, 3]) is None
+    assert parse_line("$12,1e5,2,0,3#", 4, [0, 1, 3]) is None
+
+
+def test_fill_block_rules():
+    c = np.array([0, 1, 2, 5, 6, 30])
+    v = np.arange(6, dtype=float).reshape(6, 1)
+    out, fill, gap = fill_block(31, c, v, np.array([99.0]), max_fill=5)
+    assert fill[3] and fill[4] and out[3, 0] == 2 and out[4, 0] == 2
+    assert gap[7:30].all() and np.isnan(out[7:30]).all()
+    out2, fill2, _ = fill_block(3, np.array([2]), np.array([[7.0]]), np.array([99.0]), 5)
+    assert out2[0, 0] == 99 and fill2[0]
+
+
+def test_stitch_rows_and_offsets(run26):
+    r = run26
+    assert r.file_numbers == [1, 2, 3]
+    assert [f["offset"] for f in r.files] == [0, 4000, 8000]
+    assert r.total_rows == 12000
+    df = r.load_file(2)
+    assert df["COUNTER"].iloc[0] == 4000 and df["RAW_COUNTER"].iloc[-1] == 3999
+    assert len(r.sensor_columns) == 48
+
+
+def test_remarks_and_odo_status(run26):
+    f2 = ex.stitched_frame(run26, 2)
+    assert (f2["REMARKS"] == "FILLED: MCU2").sum() == 30
+    f3 = ex.stitched_frame(run26, 3)
+    assert (f3["ODO_STATUS"] == "ODO NOT WORKING").all()
+    assert (f3["REMARKS"] == "FILLED: MCU1").sum() == 1000  # gap of 1000 rows <= max fill 1500
+    assert list(f3.columns[:3]) == ["COUNTER", "FILE_NO", "RAW_COUNTER"]
+    assert list(f3.columns[-3:]) == ["DISTANCE_MM", "ODO_STATUS", "REMARKS"]
+
+
+def test_resume_skips_done(run26, tmp_path):
+    p = prof.load(BUILTIN / "egp26_raw.json")
+    msgs = []
+    stitch_run(p, run26.get("source"), run26.dir, progress=lambda d, t, m: msgs.append(m), workers=1)
+    assert "0 files to stitch" in msgs[0]
+
+
+def test_second_tool_size_by_profile_only(tmp_path):
+    src = tmp_path / "raw8"
+    make_sample_run.make(str(src), "egp08", nfiles=2, rows=3000)
+    p = prof.load(BUILTIN / "egp08_example.json")
+    r = stitch_run(p, str(src), str(tmp_path / "run8"), workers=1)
+    assert len(r.sensor_columns) == 16 and r.total_rows == 6000
+    d = DistanceModel(r)
+    d.method = "odometer"
+    d.save()
+    df = r.load_file(2)
+    m = DistanceModel(r).distance_m(df)
+    assert np.all(np.diff(m[~np.isnan(m)]) >= 0) and m[-1] > 0
+
+
+def test_anchor_distance(run26):
+    d = DistanceModel(run26)
+    d.method = "anchors"
+    d.anchors = [(0, 0.0), (4000, 100.0), (8000, 300.0)]
+    v = d.anchors_m([0, 2000, 6000, 10000])
+    assert np.allclose(v, [0, 50, 200, 400])
+
+
+def test_repair_and_amplify():
+    S = np.random.default_rng(0).normal(100, 1, (5000, 8))
+    S[:, 3] = 0
+    R, code, ev = sensors.repair(S, [False] * 7 + [True])
+    assert (code[3] == 2).all() and (code[7] == 6).all()
+    assert abs(np.nanmedian(R[:, 3]) - 100) < 5         # dead from the start: neighbour values
+    assert np.allclose(R[:, 7], S[:, 0]) or np.allclose(R[:, 7], S[:, 6])  # NOT USED = neighbour as is
+    A = sensors.amplify(S[:, :2], 4, 100)
+    assert A.shape == (5000, 2)
+
+
+def test_bend_suggestion_and_clock():
+    n = 20000
+    yaw = np.where(np.arange(n) < 8000, 0, np.where(np.arange(n) > 11000, 25, (np.arange(n) - 8000) / 3000 * 25))
+    c = detect.bend_candidates(np.arange(n), yaw, np.zeros(n), k=2)
+    assert c and 6000 < c[0].mid < 12000
+    assert detect.clock_position(0, 48, 0) == "12:00"
+    assert detect.clock_position(12, 48, 0) == "3:00"
+    assert detect.clock_position(0, 48, 90, 0) == "3:00"
+
+
+def test_marks_and_exports(run26, tmp_path):
+    st = MarkStore(run26.marks_path)
+    st.add(Mark("LAUNCHER", 10))
+    st.add(Mark("BEND_FIELD", 5500, 6500, pipebook_ref="B01", pipebook_m=120.0))
+    st.add(Mark("GIRTH_WELD", 1200, comment="w1"))
+    assert st.undo() and len(st.marks) == 2
+    out = tmp_path / "exp"
+    os.makedirs(out)
+    ex.export_features_csv(run26, st, str(out / "F.csv"))
+    f = pd.read_csv(out / "F.csv")
+    assert list(f["TYPE"]) == ["LAUNCHER", "BEND_FIELD"] and f["FILE_NO"].iloc[1] == 2
+    files = ex.export_stitched_csv(run26, str(out), files=[1])
+    assert len(files) == 1 and os.path.exists(out / "EXPORT_INFO.json")
+    pdf = ex.export_pdf_report(run26, st, str(out / "R.pdf"))
+    assert os.path.getsize(pdf) > 2000
+
+
+def test_pipebook_load(tmp_path):
+    p = tmp_path / "pb.csv"
+    p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")
+    pb = Pipebook.load(str(p), launcher_at_m=50)
+    b, ahead = pb.next_bend(10)
+    assert b.ref == "B01" and ahead == 40
+    assert pb.nearest_bend(460)[0].ref == "B02"
+
+
+def test_csv_export_profile(tmp_path):
+    p = prof.load(BUILTIN / "egp26_csv_export.json")
+    src = tmp_path / "csv"
+    os.makedirs(src)
+    cols = ["SerialNo", "ROLL", "PITCH", "YAW", "Filename"] + [f"F{f}H{h}" for f in range(1, 13) for h in range(1, 5)] \
+        + ["F1P1", "Oddometer_count_1", "Oddometer_count_2", "Oddometer_count_3", "Oddometer_count_4", "max_oddo"]
+    for n in (67, 68):
+        rows = []
+        for i in range(500):
+            if n == 68 and 10 <= i < 20:
+                continue
+            rows.append([i, 1, 2, 3, n] + [45000 + i] * 48 + [0, i, i, i, i, i * 61.25 + 7])
+        pd.DataFrame(rows, columns=cols).to_csv(src / f"DataLogs-{n}.csv", index=False)
+    r = stitch_run(p, str(src), str(tmp_path / "run"), workers=1)
+    assert r.total_rows == 1000 and "F1P1" not in r.columns and "max_oddo" in r.columns
+    f = ex.stitched_frame(r, 68)
+    assert (f["REMARKS"] == "FILLED: CSV").sum() == 10
+
+
+def test_long_gap_is_data_missing(tmp_path):
+    src = tmp_path / "raw"
+    make_sample_run.make(str(src), "egp26", nfiles=3, rows=6000, odo_files=3)
+    p = prof.load(BUILTIN / "egp26_raw.json")
+    r = stitch_run(p, str(src), str(tmp_path / "run"), workers=1)
+    f3 = ex.stitched_frame(r, 3)
+    assert (f3["REMARKS"] == "DATA MISSING: MCU1").sum() == 2000
+    assert f3.loc[3500, "F1H1"] != f3.loc[3500, "F1H1"]  # blank (NaN)

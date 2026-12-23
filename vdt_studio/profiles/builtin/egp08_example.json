@@ -1,0 +1,140 @@
+{
+  "profile_version": 1,
+  "name": "8in EGP - example (2 MCU x 8 sensors)",
+  "tool_type": "EGP",
+  "size_inch": 8,
+  "description": "Example small tool used by the tests and the manual. Edit to match a real 8in tool.",
+  "input": {
+    "format": "raw_mcu_txt",
+    "file_pattern": "DataLogs-{n}.txt",
+    "line_prefix": "$",
+    "line_suffix": "#",
+    "delimiter": ",",
+    "encoding": "latin-1"
+  },
+  "sample_rate_hz": 1500,
+  "file_seconds": 60,
+  "mcus": [
+    {
+      "name": "DAQ",
+      "folder": "DAC_MAIN_MCU",
+      "role": "daq",
+      "columns": [
+        "ROLL",
+        "PITCH",
+        "YAW",
+        "ODO1",
+        "ODO1_SPEED",
+        "ODO2",
+        "ODO2_SPEED",
+        "VELOCITY",
+        "BATTERY_PCT",
+        "BATTERY_V",
+        "TEMP1",
+        "TEMP2"
+      ]
+    },
+    {
+      "name": "MCU1",
+      "folder": "FLAPPER_MCU_1",
+      "role": "sensors",
+      "columns": [
+        "F1H1",
+        "F1H2",
+        "F1H3",
+        "F1H4",
+        null,
+        "F2H1",
+        "F2H2",
+        "F2H3",
+        "F2H4",
+        null
+      ]
+    },
+    {
+      "name": "MCU2",
+      "folder": "FLAPPER_MCU_2",
+      "role": "sensors",
+      "columns": [
+        "F3H1",
+        "F3H2",
+        "F3H3",
+        "F3H4",
+        null,
+        "F4H1",
+        "F4H2",
+        "F4H3",
+        "F4H4",
+        null
+      ]
+    },
+    {
+      "name": "ODO",
+      "folder": "ODO_MCU",
+      "role": "odometer",
+      "columns": [
+        "ODO1_C1",
+        "ODO1_C2",
+        "ODO1_C3",
+        "ODO1_C4",
+        null,
+        "ODO2_C1",
+        "ODO2_C2",
+        "ODO2_C3",
+        "ODO2_C4",
+        null
+      ]
+    }
+  ],
+  "sensors": {
+    "ring_order": [
+      "F1H1",
+      "F1H2",
+      "F1H3",
+      "F1H4",
+      "F2H1",
+      "F2H2",
+      "F2H3",
+      "F2H4",
+      "F3H1",
+      "F3H2",
+      "F3H3",
+      "F3H4",
+      "F4H1",
+      "F4H2",
+      "F4H3",
+      "F4H4"
+    ],
+    "not_used": [],
+    "ring_closed": true,
+    "unit": "raw counts"
+  },
+  "imu": {
+    "roll": "ROLL",
+    "pitch": "PITCH",
+    "yaw": "YAW"
+  },
+  "odometer": {
+    "mcu": "ODO",
+    "last_file": null,
+    "mm_per_count": 40.0,
+    "distance_columns": [
+      {
+        "name": "ODO1",
+        "column": "ODO1_C1",
+        "scale_mm": 40.0
+      },
+      {
+        "name": "ODO2",
+        "column": "ODO2_C1",
+        "scale_mm": 40.0
+      }
+    ],
+    "default": "MAX"
+  },
+  "run": {
+    "launcher_file": 1,
+    "max_fill_rows": 1500,
+    "overview_step": 40
+  }
+}

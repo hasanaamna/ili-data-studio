@@ -1,0 +1,488 @@
+<html><head><meta charset='utf-8'><title>VDT ILI Data Studio manual</title><style>body{font-family:Segoe UI,Arial,sans-serif;font-size:10pt;max-width:1000px;margin:auto;color:#111}
+h1{color:#123a5c;border-bottom:2px solid #123a5c}h2{color:#123a5c;margin-top:24px}h3{color:#1f5f8b}
+table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #999;padding:3px 6px;vertical-align:top}
+th{background:#123a5c;color:#fff}code,pre{font-family:Consolas,monospace;background:#f2f4f6}
+pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</style></head><body><h1>VDT ILI Data Studio - User Manual</h1>
+<p>Version 1.0.0 · VDT Pipeline Integrity Solutions Pvt Ltd</p>
+<p>VDT ILI Data Studio is offline Windows software for in-line inspection (ILI) tool data: EGP / caliper and MFL. It imports the raw logs of any VDT tool size, stitches them into one run, shows the data, lets you mark features and bends, calibrates distance against the pipe book, and exports CSV files and a PDF report. It needs no internet connection at any time.</p>
+<h2>1. What the software does</h2>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Where</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Describe the tool</td>
+<td>Tools &gt; Tool profiles</td>
+<td>a profile file (JSON) per tool type / size</td>
+</tr>
+<tr>
+<td>Import a run</td>
+<td>File &gt; Import raw data</td>
+<td>a run folder with the stitched data</td>
+</tr>
+<tr>
+<td>View the data</td>
+<td>main window</td>
+<td>one data log (one raw file, about 60 s) per screen, or the whole run</td>
+</tr>
+<tr>
+<td>Mark features</td>
+<td>Features / marks panel</td>
+<td>launcher, receiver, bends, welds, valves, tees, AGMs, dents ...</td>
+</tr>
+<tr>
+<td>Calibrate distance</td>
+<td>Tools &gt; Distance calibration</td>
+<td>metres from the launcher for every counter</td>
+</tr>
+<tr>
+<td>Export</td>
+<td>File &gt; Export</td>
+<td>stitched CSV, feature list, bend list, distance anchors, PDF report</td>
+</tr>
+</tbody>
+</table>
+<p>Raw files are only read, never changed. Sensor repair is for viewing only: exports always contain the stitched raw values.</p>
+<h2>2. Installation (offline laptop)</h2>
+<ol>
+<li>Copy <code>VDT_ILI_Data_Studio_Setup_1.0.0.exe</code> to the laptop (USB stick or network share).</li>
+<li>Double-click it. It installs for the current user, so no administrator rights are needed. The default folder is <code>%LOCALAPPDATA%\Programs\VDT ILI Data Studio</code>.</li>
+<li>Start <strong>VDT ILI Data Studio</strong> from the Start menu or the desktop icon.</li>
+</ol>
+<p>There is also a portable version: copy the folder <code>VDT_ILI_Data_Studio</code> anywhere (for example <code>D:\Tools</code>) and run <code>VDT_ILI_Data_Studio.exe</code>. Nothing else has to be installed.</p>
+<p>Recommended laptop: Windows 10 or 11 (64-bit), 8 GB RAM or more, and free disk space of about 1.5 times the raw data size for the run folder. The software reads one data log at a time, so the run size (500+ files, 50 million+ rows) is limited only by the disk.</p>
+<p>Where the software keeps its own files:</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Folder</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Your tool profiles</td>
+<td><code>%LOCALAPPDATA%\VDT_ILI_Studio\profiles</code></td>
+</tr>
+<tr>
+<td>Program log (one file per day)</td>
+<td><code>%LOCALAPPDATA%\VDT_ILI_Studio\logs</code> (Tools &gt; Open log folder)</td>
+</tr>
+<tr>
+<td>Run log (everything done to a run)</td>
+<td><code>run.log</code> inside the run folder</td>
+</tr>
+</tbody>
+</table>
+<h2>3. Tool profiles</h2>
+<p>A tool profile tells the software how one tool's raw data is laid out. <strong>A new tool size needs only a new profile, never a code change.</strong> Open <strong>Tools &gt; Tool profiles</strong> (Ctrl+P).</p>
+<p><p><img src="img/08_profile_editor.png" width="900"><br><i>Profile editor</i></p></p>
+<p>Built-in profiles:</p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>26in EGP (AEGP) - raw MCU logs</td>
+<td>the 26 inch tool, raw <code>DataLogs-N.txt</code> folders (DAC_MAIN_MCU, FLAPPER_MCU_1..3, ODO_MCU)</td>
+</tr>
+<tr>
+<td>26in EGP (AEGP) - VDT CSV export (105 col)</td>
+<td><code>DataLogs-N.csv</code> files exported by the VDT logger software</td>
+</tr>
+<tr>
+<td>8in EGP - example</td>
+<td>a small example tool (2 MCUs x 8 sensors)</td>
+</tr>
+<tr>
+<td>12in MFL - template</td>
+<td>a starting point for an MFL tool (4 MCUs x 24 hall channels)</td>
+</tr>
+</tbody>
+</table>
+<p>Built-in profiles are read-only. To change one, edit the text and press <strong>Save as user profile…</strong>.</p>
+<h3>3.1 New profile with the wizard</h3>
+<p>Press <strong>New (wizard)…</strong> and fill in the numbers of the tool:</p>
+<p><p><img src="img/09_profile_wizard.png" width="900"><br><i>Profile wizard</i></p></p>
+<ul>
+<li><strong>Raw file name pattern</strong>: <code>{n}</code> is the file number, for example <code>DataLogs-{n}.txt</code>.</li>
+<li><strong>DAQ / main MCU folder</strong> and <strong>DAQ columns</strong>: the main MCU folder and its columns in order (ROLL, PITCH, YAW ...). Leave the folder blank if the tool has none.</li>
+<li><strong>Sensor MCUs</strong>, <strong>Sensors per MCU</strong>: for example 3 and 16 for the 26 inch tool.</li>
+<li><strong>Sensors per group</strong> and <strong>0-gap columns after each group</strong>: the 26 inch flapper lines are 4 values then a 0, four times (group 4, gap 1). The gap columns are dropped.</li>
+<li><strong>Arm / module prefix</strong> and <strong>Sensors per arm</strong>: sensor names become F1H1, F1H2 ... (arm F1, hall H1).</li>
+<li><strong>Odometer</strong> folder, wheels, channels per wheel, <strong>mm per odometer count</strong> (61.25 mm for the 26 inch tool) and the <strong>last good file</strong> (files after it are written as ODO NOT WORKING).</li>
+<li><strong>NOT USED sensors</strong>: comma separated, for example <code>F4H1,F4H2</code>. They are kept in the data (never hidden) and drawn with the nearest working neighbour's values.</li>
+<li><strong>Launcher file</strong>: the raw file in which the tool is launched (49 for the 26 inch 17 km run). It is distance 0 until you mark the launcher.</li>
+</ul>
+<p>Press OK, check that the text below the editor says <strong>Profile OK</strong>, then <strong>Save as user profile…</strong>.</p>
+<h3>3.2 Profile file reference</h3>
+<pre><code>{
+  &quot;name&quot;: &quot;26in EGP (AEGP) - raw MCU logs&quot;,
+  &quot;tool_type&quot;: &quot;EGP&quot;,                 EGP | CALIPER | MFL | OTHER
+  &quot;size_inch&quot;: 26,
+  &quot;input&quot;: {
+    &quot;format&quot;: &quot;raw_mcu_txt&quot;,          raw_mcu_txt (one folder per MCU) | csv_export (one CSV per log)
+    &quot;file_pattern&quot;: &quot;DataLogs-{n}.txt&quot;,
+    &quot;line_prefix&quot;: &quot;$&quot;, &quot;line_suffix&quot;: &quot;#&quot;, &quot;delimiter&quot;: &quot;,&quot;, &quot;encoding&quot;: &quot;latin-1&quot;
+  },
+  &quot;sample_rate_hz&quot;: 1500, &quot;file_seconds&quot;: 60,
+  &quot;mcus&quot;: [
+    {&quot;name&quot;: &quot;DAQ&quot;,  &quot;folder&quot;: &quot;DAC_MAIN_MCU&quot;,  &quot;columns&quot;: [&quot;ROLL&quot;, &quot;PITCH&quot;, &quot;YAW&quot;, ...]},
+    {&quot;name&quot;: &quot;MCU1&quot;, &quot;folder&quot;: &quot;FLAPPER_MCU_1&quot;, &quot;columns&quot;: [&quot;F1H1&quot;,&quot;F1H2&quot;,&quot;F1H3&quot;,&quot;F1H4&quot;, null, &quot;F2H1&quot;, ...]},
+    {&quot;name&quot;: &quot;ODO&quot;,  &quot;folder&quot;: &quot;ODO_MCU&quot;,       &quot;columns&quot;: [&quot;ODO1_C1&quot;, ... , null, ...]}
+  ],
+  &quot;sensors&quot;:  {&quot;ring_order&quot;: [&quot;F1H1&quot;, ... &quot;F12H4&quot;], &quot;not_used&quot;: [&quot;F4H1&quot;, ...], &quot;ring_closed&quot;: true},
+  &quot;imu&quot;:      {&quot;roll&quot;: &quot;ROLL&quot;, &quot;pitch&quot;: &quot;PITCH&quot;, &quot;yaw&quot;: &quot;YAW&quot;},
+  &quot;odometer&quot;: {&quot;mcu&quot;: &quot;ODO&quot;, &quot;last_file&quot;: 220, &quot;mm_per_count&quot;: 61.25,
+               &quot;distance_columns&quot;: [{&quot;name&quot;: &quot;ODO1&quot;, &quot;column&quot;: &quot;Oddometer_count_1&quot;, &quot;scale_mm&quot;: 61.25}],
+               &quot;default&quot;: &quot;MAX&quot;},
+  &quot;run&quot;:      {&quot;launcher_file&quot;: 49, &quot;max_fill_rows&quot;: 1500, &quot;overview_step&quot;: 40}
+}
+</code></pre>
+<ul>
+<li>In <code>columns</code>, every value after the counter has one entry; <code>null</code> marks a 0-gap column that is dropped.</li>
+<li><code>ring_order</code> lists the sensors in ring order; with <code>ring_closed</code> the last sensor is next to the first (F12H4 next to F1H1).</li>
+<li>For <code>csv_export</code>, give <code>counter_column</code> (e.g. <code>SerialNo</code>), <code>file_column</code> (e.g. <code>Filename</code>) and optionally <code>drop_columns_regex</code> for gap columns; all other numeric columns are kept.</li>
+<li><code>distance_columns</code> are odometer columns that can give distance: column value x <code>scale_mm</code> = millimetres.</li>
+<li><code>max_fill_rows</code>: missing rows up to this many in a row are forward-filled (1500 rows = about 1 s).</li>
+<li><code>overview_step</code>: the whole-run view keeps every Nth row.</li>
+</ul>
+<h2>4. Importing a run (stitching)</h2>
+<p><strong>File &gt; Import raw data (stitch)…</strong> (Ctrl+I).</p>
+<p><p><img src="img/07_import_dialog.png" width="900"><br><i>Import dialog</i></p></p>
+<ol>
+<li>Choose the <strong>tool profile</strong>.</li>
+<li>Choose the <strong>raw data folder</strong>: for raw MCU logs this is the folder that contains the MCU folders (for example <code>Full_Run</code>); for CSV exports it is the folder with the <code>DataLogs-N.csv</code> files. The line under the form shows how many files were found per MCU. If it shows 0, the folder or the profile's MCU folder names are wrong.</li>
+<li>Choose the <strong>run folder</strong> (output). The default is the raw folder name + <code>_VDT_RUN</code>. Use a disk with enough free space.</li>
+<li>Optional: <strong>Files</strong> (e.g. <code>49-120,200</code>) to import only some files, <strong>Parallel workers</strong> (CPU cores to use), <strong>Max forward-fill rows</strong>, and <strong>Override odometer last file</strong>.</li>
+<li>Press <strong>Start stitching</strong>. The log shows every file. <strong>Cancel job</strong> stops after the files being worked on; start again later and the import <strong>resumes</strong>: finished files are kept unless you tick <strong>Re-stitch files already done</strong>.</li>
+</ol>
+<p>When it finishes, the run opens in the viewer.</p>
+<h3>4.1 Stitching rules</h3>
+<ul>
+<li>The rows of a data log are counter 0 to the highest counter seen in any MCU file of that log. <strong>No counter is skipped.</strong></li>
+<li>Every row keeps <code>FILE_NO</code> (raw file number) and <code>RAW_COUNTER</code> (counter inside the file). <code>COUNTER</code> is a running counter over the whole run.</li>
+<li>A missing or corrupt line of an MCU is forward-filled from that MCU's previous good line (the previous file's last line at the start of a file) when the gap is at most <em>max fill rows</em>. REMARKS says <code>FILLED: MCU2</code>.</li>
+<li>Longer gaps, and MCU files that are missing, stay blank. REMARKS says <code>DATA MISSING: MCU1</code>.</li>
+<li>Odometer data is used only up to the profile's last good odometer file. Rows without odometer data get <code>ODO_STATUS = ODO NOT WORKING</code>; all counters are still stitched.</li>
+<li>Corrupt lines (wrong number of values, non-numeric values) are counted in the stitch report (<code>_BAD</code> columns).</li>
+</ul>
+<p>This gives exactly the same result as the EGP26 stitcher used for the 26 inch 17 km run (checked on raw logs 201 and 202, including the log where the odometer stops: all 82 columns of all 90,063 rows identical).</p>
+<h3>4.2 The run folder</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run.json</code></td>
+<td>settings: profile used, source folder, file list, distance setup, pipe book, clock setup</td>
+</tr>
+<tr>
+<td><code>parts\part_NNNNN.parquet</code></td>
+<td>the stitched data, one compressed file per data log</td>
+</tr>
+<tr>
+<td><code>overview.parquet</code></td>
+<td>every Nth row of the whole run for the whole-run view</td>
+</tr>
+<tr>
+<td><code>marks.json</code></td>
+<td>your feature marks</td>
+</tr>
+<tr>
+<td><code>run.log</code></td>
+<td>log of everything done to the run</td>
+</tr>
+</tbody>
+</table>
+<p>Copy the whole run folder to move a run to another laptop. Open it with <strong>File &gt; Open run…</strong>. If you add raw files later, import again with the same run folder (it resumes) or use <strong>File &gt; Re-index run</strong>.</p>
+<h2>5. Viewing the data</h2>
+<p><p><img src="img/01_viewer_real.png" width="900"><br><i>Viewer with real 26 inch data</i></p></p>
+<ul>
+<li>The top bar: <strong>Prev log / Next log</strong> (or PageUp / PageDown, Left / Right), the data log list (logs where the odometer is not working are tagged), <strong>Whole run</strong> (every Nth row of the run), <strong>Mark mode (M)</strong>, <strong>Box zoom</strong>, <strong>Reset view</strong>.</li>
+<li>The main chart shows every sensor as a line, in ring order, coloured by MCU. NOT USED sensors are grey.</li>
+<li>The strip below shows roll, pitch and yaw as the change from the start of the shown data (degrees).</li>
+<li>Mouse: wheel = zoom, drag = pan, right-click = more options. The status bar shows the counter, data log, raw counter, distance, sensor and clock position under the mouse.</li>
+<li><strong>View &gt; Chart only</strong> (C) hides the side panels; <strong>F11</strong> is full screen.</li>
+</ul>
+<p>Display panel (left):</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Signal: Normal / Amplified</td>
+<td>Amplified = baseline + gain x (value - average of the previous <em>window</em> samples). Shows small deflections such as welds and dents.</td>
+</tr>
+<tr>
+<td>Gain, Window</td>
+<td>amplification and averaging window (samples)</td>
+</tr>
+<tr>
+<td>Y scale, Auto Y scale</td>
+<td>sensor counts per line spacing; Auto uses 8 x the typical sensor noise</td>
+</tr>
+<tr>
+<td>Repair dead / NOT USED sensors</td>
+<td>dead sensors (missing, zero, flat or saturated in a block of rows) and NOT USED sensors are drawn with the nearest working neighbour round the ring. Display only. The panel lists the repaired sensors.</td>
+</tr>
+<tr>
+<td>Red-dot anomaly highlight, Dots &gt; N x std</td>
+<td>red dots where a sensor deviates more than N standard deviations from its moving average</td>
+</tr>
+<tr>
+<td>X axis: Counter / Distance (m)</td>
+<td>distance needs the distance calibration (chapter 7)</td>
+</tr>
+</tbody>
+</table>
+<p><p><img src="img/02_viewer_amplified.png" width="900"><br><i>Amplified signal with anomaly dots</i></p></p>
+<h2>6. Marking features</h2>
+<p><p><img src="img/03_viewer_marks_pipebook.png" width="900"><br><i>Marks, pipe book lane and distance axis</i></p></p>
+<ol>
+<li>In the <strong>Features / marks</strong> panel choose the feature type and, if you like, type a comment.</li>
+<li>Press <strong>Mark mode (M)</strong> and click on the chart. Bends, casings and sleeves take two clicks: start and end.</li>
+<li>The mark appears as a line (or a band) on the chart and as a row in the table. The clock position is filled from the sensor you clicked and the roll (Tools &gt; Clock settings sets which sensor is at 12:00 at the launcher).</li>
+<li>Drag a mark line to move it. <strong>Undo</strong> (Ctrl+Z) takes back the last change. <strong>Delete</strong> removes the selected mark. Double-click a row (or <strong>Go to</strong>) to jump to it.</li>
+<li>In the table you can edit Type, Clock, Pipe book ref, PB m (pipe book metres from the launcher) and Comment.</li>
+</ol>
+<p>Feature types: LAUNCHER, RECEIVER, BEND_FIELD, BEND_HOT_INDUCTION, BEND_ELBOW, BEND, GIRTH_WELD, VALVE, TEE, FLANGE, REDUCER, AGM, CASING_CROSSING, SLEEVE, DENT_OVALITY, WT_CHANGE, SUPPORT, METAL_LOSS, ANOMALY, CUSTOM.</p>
+<p>Marking the <strong>LAUNCHER</strong> sets distance 0. Marks are kept by COUNTER, so they stay in place when you change logs. Marks are saved at once to <code>marks.json</code>; <strong>File &gt; Backup marks</strong> makes a copy.</p>
+<h3>6.1 Suggestions (you confirm)</h3>
+<p><strong>Tools &gt; Suggest bends</strong> (Ctrl+B) looks for turns in yaw and pitch in the shown data. <strong>Tools &gt; Suggest girth welds</strong> (Ctrl+W) looks for rows where at least a quarter of the sensors deflect together in the shown data log. Nothing is marked until you press <strong>Accept</strong>:</p>
+<p><p><img src="img/05_bend_suggestions.png" width="900"><br><i>Bend suggestions</i></p></p>
+<p>Double-click a row to see it on the chart, choose the type in <strong>Accept as</strong>, then <strong>Accept</strong>, <strong>Accept all</strong> or <strong>Reject</strong>.</p>
+<p><p><img src="img/06_weld_suggestions.png" width="900"><br><i>Weld suggestions</i></p></p>
+<h2>7. Distance and the pipe book</h2>
+<h3>7.1 Load the pipe book</h3>
+<p><strong>File &gt; Load pipe book CSV…</strong> accepts:</p>
+<ul>
+<li>a bend list (<code>EGP26_PIPEBOOK_BENDS.csv</code>: PIPEBOOK_BEND_NO, BEND_TYPE, START_DIST_M, END_DIST_M ...),</li>
+<li>a pipe tally (<code>EGP26_PIPEBOOK.csv</code>: PIPE_SEQ, UPSTREAM_WELD_ID, DIST_FROM_START_M, PIPE_LENGTH_M, BEND_TYPE ...),</li>
+<li>or any CSV with NAME and DIST_M columns (and optional KIND).</li>
+</ul>
+<p>Then enter where the launcher is in pipe book metres (0 if the pipe book starts at the launcher). The pipe book is copied into the run folder. Once distance is set up, the lane above the chart shows pipe book bends (purple bands) and welds (ticks), and the yellow bar shows the <strong>next pipe book bend and the distance ahead</strong> of the view centre.</p>
+<h3>7.2 Distance calibration</h3>
+<p><strong>Tools &gt; Distance calibration</strong> (Ctrl+D):</p>
+<p><p><img src="img/04_distance_dialog.png" width="900"><br><i>Distance calibration</i></p></p>
+<ul>
+<li><strong>Odometer</strong>: distance = (odometer value - value at the launcher) x mm per count, from one wheel or the maximum of all wheels. Use it where the odometer works (for example the 105-column CSV export with Oddometer_count_1..4).</li>
+<li><strong>Anchors</strong>: the launcher is 0 m and every mark with a pipe book distance (PB m) is an anchor. Distance between anchors is interpolated linearly by counter (constant speed between anchors). Use it where the odometer did not work.</li>
+<li><strong>None</strong>: the charts use COUNTER.</li>
+</ul>
+<p>Typical anchors workflow:</p>
+<ol>
+<li>Mark the LAUNCHER and the bends you can see.</li>
+<li>Press <strong>Auto-match bends</strong> in the marks panel (or type the pipe book bend number, e.g. <code>B07</code>, in the Pipe book ref column). The PB m column is filled from the pipe book.</li>
+<li>Open Distance calibration, choose <strong>Anchors</strong>, press <strong>Rebuild from marks</strong>. Optionally mark the RECEIVER and press <strong>Add receiver = pipe book end</strong>.</li>
+<li><strong>Save</strong>. The distance axis, the marks table (Distance m), the next-bend bar and all exports now use this distance.</li>
+<li>Mark more bends or welds, match them, rebuild: each new anchor makes the distance better. The feature list export has DIST_MINUS_PIPEBOOK_M to check the fit.</li>
+</ol>
+<h2>8. Export</h2>
+<p><strong>File &gt; Export…</strong> (Ctrl+E):</p>
+<p><p><img src="img/10_export_dialog.png" width="900"><br><i>Export dialog</i></p></p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EGP26_LOG_NNN.csv</code> (or one <code>_STITCHED.csv</code>)</td>
+<td>COUNTER, FILE_NO, RAW_COUNTER, all data columns of the profile, DISTANCE_MM, ODO_STATUS, REMARKS</td>
+</tr>
+<tr>
+<td><code>_COLUMN_MAP.csv</code></td>
+<td>every column, its source MCU folder and USED / NOT USED</td>
+</tr>
+<tr>
+<td><code>_STITCH_REPORT.csv</code></td>
+<td>per file: first counter, rows, odometer status, missing MCUs, and per MCU rows / bad / duplicate / filled / blank</td>
+</tr>
+<tr>
+<td><code>_FEATURES.csv</code>, <code>_BENDS.csv</code></td>
+<td>TYPE, COUNTER, COUNTER_END, MID_COUNTER, FILE_NO, RAW_COUNTER, DISTANCE_M, CLOCK, PIPEBOOK_REF, PIPEBOOK_M, DIST_MINUS_PIPEBOOK_M, COMMENT</td>
+</tr>
+<tr>
+<td><code>_DISTANCE_ANCHORS.csv</code></td>
+<td>COUNTER, FILE_NO, RAW_COUNTER, DISTANCE_M of every anchor</td>
+</tr>
+<tr>
+<td><code>_RUN_REPORT.pdf</code></td>
+<td>run summary, IMU overview chart, features and bends, stitch statistics per file</td>
+</tr>
+<tr>
+<td><code>EXPORT_INFO.json</code></td>
+<td>software version, profile, run, distance method and the time of every export</td>
+</tr>
+</tbody>
+</table>
+<p>The file name prefix comes from the profile (tool type + size, e.g. EGP26). DISTANCE_MM is blank when no distance is set up. The stitched CSV of the 26 inch raw profile has the same 82 columns as the earlier EGP26_STITCHED files.</p>
+<h2>9. Command line (batch use)</h2>
+<p>The program can also run without the window, for example for an overnight import. Open a Command Prompt in the program folder and use <code>VDT_ILI_Studio_CLI.exe</code> (it prints progress to the console):</p>
+<pre><code>VDT_ILI_Studio_CLI.exe --cli profiles
+VDT_ILI_Studio_CLI.exe --cli validate my_tool.json
+VDT_ILI_Studio_CLI.exe --cli stitch --profile egp26_raw.json --src &quot;E:\Run\Full_Run&quot; --run &quot;E:\Run\EGP26_RUN&quot; --workers 4
+VDT_ILI_Studio_CLI.exe --cli export &quot;E:\Run\EGP26_RUN&quot; --out &quot;E:\Run\EXPORT&quot; --features --pdf
+</code></pre>
+<h2>10. Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Import finds 0 files</td>
+<td>Check the raw folder (the one that contains the MCU folders) and the profile's folder names and file pattern.</td>
+</tr>
+<tr>
+<td>Profile shows errors</td>
+<td>Read the red text under the editor: it names the field. Every sensor in ring_order must be a column of an MCU.</td>
+</tr>
+<tr>
+<td>A data log shows only flat lines</td>
+<td>Untick Auto Y scale and lower Y scale, or use Amplified. Check the stitch report for DATA MISSING.</td>
+</tr>
+<tr>
+<td>Rows say ODO NOT WORKING</td>
+<td>The odometer file is missing or past the profile's last good odometer file. Use Anchors distance.</td>
+</tr>
+<tr>
+<td>Distance axis shows nothing</td>
+<td>Set up Tools &gt; Distance calibration (at least the launcher and one more anchor).</td>
+</tr>
+<tr>
+<td>Import stopped (power cut, cancel)</td>
+<td>Start the same import again: finished files are kept.</td>
+</tr>
+<tr>
+<td>Something else goes wrong</td>
+<td>Tools &gt; Open log folder and send the newest log file and the run's run.log to VDT.</td>
+</tr>
+</tbody>
+</table>
+<h2>11. Data format reference</h2>
+<h3>11.1 26 inch AEGP raw MCU logs</h3>
+<p>Every line: <code>$&lt;counter&gt;,v1,v2,...#</code>. The counter restarts at 0 in every <code>DataLogs-N.txt</code> (about 90,000 rows = 60 s).</p>
+<table>
+<thead>
+<tr>
+<th>Folder</th>
+<th>Values after the counter</th>
+<th>Columns kept</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DAC_MAIN_MCU</td>
+<td>12</td>
+<td>ROLL, PITCH, YAW, ODO1, ODO1_SPEED, ODO2, ODO2_SPEED, VELOCITY, BATTERY_PCT, BATTERY_V, TEMP1, TEMP2</td>
+</tr>
+<tr>
+<td>FLAPPER_MCU_1</td>
+<td>20 = 4 x (4 values + 0)</td>
+<td>F1H1..F1H4, F2H1..F2H4, F3H1..F3H4, F4H1..F4H4</td>
+</tr>
+<tr>
+<td>FLAPPER_MCU_2</td>
+<td>20</td>
+<td>F5H1..F8H4</td>
+</tr>
+<tr>
+<td>FLAPPER_MCU_3</td>
+<td>20</td>
+<td>F9H1..F12H4</td>
+</tr>
+<tr>
+<td>ODO_MCU</td>
+<td>20</td>
+<td>ODO1_C1..ODO1_C4, ODO2_C1.., ODO3_C1.., ODO4_C1..ODO4_C4</td>
+</tr>
+</tbody>
+</table>
+<p>NOT USED arms: F4, F8, F12 and H3 / H4 of F3, F7, F11 (18 sensors; 30 used). 1 odometer count = 61.25 mm. The launcher is in raw file 49. In the 17 km run the ODO MCU has 202 files and stops in file 202.</p>
+<h3>11.2 26 inch VDT CSV export (105 columns)</h3>
+<p>SerialNo (restarts per log), ROLL, PITCH, YAW, ODDO1, ODDO1_SPEED, ODDO2, ODDO2_SPEED, VELOCITY, BATTERY_PERCENTAGE, BATTERY_VOLTAGE, TEMP1, TEMP2, Filename (log number), F1H1..F1H4, F1P1 ... F12H4, F12P4 (P = 0 gap, dropped), M1H1..M4H4 and M1P1..M4P4 (raw ODO MCU), ScaledM1H1, Oddometer_count_1 ... ScaledM4H1, Oddometer_count_4, ODDO3, ODDO4, max_oddo. ODDOx (mm) = Oddometer_count_x x 61.25; max_oddo is the largest of the four in mm.</p>
+<h3>11.3 Stitched CSV</h3>
+<p><code>COUNTER, FILE_NO, RAW_COUNTER, &lt;data columns in profile order&gt;, DISTANCE_MM, ODO_STATUS, REMARKS</code></p>
+<ul>
+<li>ODO_STATUS: <code>OK</code> or <code>ODO NOT WORKING</code>.</li>
+<li>REMARKS: blank, <code>FILLED: &lt;MCUs&gt;</code>, <code>DATA MISSING: &lt;MCUs&gt;</code>, or both separated by <code>;</code>.</li>
+</ul>
+<h2>12. Keyboard shortcuts</h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl+I / Ctrl+O</td>
+<td>import / open run</td>
+</tr>
+<tr>
+<td>Ctrl+E</td>
+<td>export</td>
+</tr>
+<tr>
+<td>PageDown, Right / PageUp, Left</td>
+<td>next / previous data log</td>
+</tr>
+<tr>
+<td>Ctrl+G</td>
+<td>go to data log</td>
+</tr>
+<tr>
+<td>M</td>
+<td>mark mode on / off</td>
+</tr>
+<tr>
+<td>Ctrl+Z</td>
+<td>undo last mark change</td>
+</tr>
+<tr>
+<td>Ctrl+B / Ctrl+W</td>
+<td>suggest bends / welds</td>
+</tr>
+<tr>
+<td>Ctrl+D</td>
+<td>distance calibration</td>
+</tr>
+<tr>
+<td>Ctrl+P</td>
+<td>tool profiles</td>
+</tr>
+<tr>
+<td>C / F11</td>
+<td>chart only / full screen</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>this manual</td>
+</tr>
+</tbody>
+</table></body></html>
