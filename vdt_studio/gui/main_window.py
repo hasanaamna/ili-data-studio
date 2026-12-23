@@ -19,6 +19,7 @@ from ..processing.distance import DistanceModel
 from ..storage.run import Run
 from . import dialogs
 from .motion_tab import MotionTab
+from .runmap_tab import OPEN_SPAN, RunMapTab
 from .viewer import Viewer
 
 log = logging.getLogger("vdt.gui")
@@ -142,7 +143,7 @@ class MarksPanel(QWidget):
         for m in bends:
             if dist.available:
                 d = dist.at_counter(m.mid_counter)
-                cand = sorted(((abs((sum(pb.rel(b)) / 2) - d), b) for b in pbb if b.ref not in used), key=lambda t: t[0])
+                cand = sorted(((abs((sum(pb.odo_rel(b)) / 2) - d), b) for b in pbb if b.ref not in used), key=lambda t: t[0])
                 if not cand or cand[0][0] > 300:
                     continue
                 b = cand[0][1]
@@ -169,7 +170,9 @@ class MainWindow(QMainWindow):
         self.run = self.store = self.dist = self.pipebook = None
         self.viewer = Viewer(self)
         self.motion = MotionTab(self)
+        self.runmap = RunMapTab(self)
         self.tabs = QTabWidget()
+        self.tabs.addTab(self.runmap, "Run map")
         self.tabs.addTab(self.viewer, "Data viewer")
         self.tabs.addTab(self.motion, "Tool motion (2D / 3D)")
         self.tabs.currentChanged.connect(self._tab_changed)
@@ -190,6 +193,7 @@ class MainWindow(QMainWindow):
         self.info = QLabel("No run open. File > Import raw data… or File > Open run…")
         self.statusBar().addPermanentWidget(self.info)
         self._menus()
+        self._tab_changed(self.tabs.currentIndex())              # the first tab is the whole-window Run map
         last = self.settings.value("last_run", "")
         if last and os.path.exists(os.path.join(last, "run.json")):
             try:
@@ -221,8 +225,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act(m, "Exit", self.close, "Ctrl+Q")
         v = mb.addMenu("&View")
-        act(v, "Data viewer", lambda: self.tabs.setCurrentWidget(self.viewer), "Ctrl+1")
-        act(v, "Tool motion replay (2D / 3D)", lambda: self.tabs.setCurrentWidget(self.motion), "Ctrl+2")
+        act(v, "Run map (whole run by distance)", lambda: self.tabs.setCurrentWidget(self.runmap), "Ctrl+1")
+        act(v, "Data viewer", lambda: self.tabs.setCurrentWidget(self.viewer), "Ctrl+2")
+        act(v, "Tool motion replay (2D / 3D)", lambda: self.tabs.setCurrentWidget(self.motion), "Ctrl+3")
         v.addSeparator()
         self.act_next = act(v, "Next data log", lambda: self.viewer.step_file(1), "Right")
         self.act_prev = act(v, "Previous data log", lambda: self.viewer.step_file(-1), "Left")
@@ -265,18 +270,21 @@ class MainWindow(QMainWindow):
         if pbm.get("path") and os.path.exists(os.path.join(self.run.dir, pbm["path"])):
             try:
                 self.pipebook = Pipebook.load(os.path.join(self.run.dir, pbm["path"]), pbm.get("launcher_at_m", 0.0))
+                if self.dist.method == "table" and pbm.get("scale"):
+                    self.pipebook.scale = float(pbm["scale"])
             except Exception as e:
                 log.warning("pipebook not loaded: %s", e)
         self.settings.setValue("last_run", self.run.dir)
         self.viewer.set_run(self.run, self.store, self.dist, self.pipebook)
         self.motion.set_run(self.run)
+        self.runmap.set_run(self.run, self.store, self.pipebook)
         self.marks.refresh()
         self._info()
         log.info("opened run %s", self.run.dir)
 
     def _tab_changed(self, i):
         """The tool motion tab needs the whole window and the arrow keys; the data viewer's panels come back afterwards."""
-        on_motion = self.tabs.widget(i) is self.motion
+        on_motion = self.tabs.widget(i) in (self.motion, self.runmap)
         for a in (self.act_next, self.act_prev, self.act_chart):
             a.setEnabled(not on_motion)
         if on_motion:
@@ -313,6 +321,12 @@ class MainWindow(QMainWindow):
     def marks_changed(self):
         self.marks.refresh()
         self.viewer.draw_marks()
+        self.runmap.refresh_marks()
+
+    def open_in_viewer(self, counter):
+        """Show a place of the run (a COUNTER) in the data viewer."""
+        self.tabs.setCurrentWidget(self.viewer)
+        self.viewer.goto_counter(int(counter), OPEN_SPAN)
 
     # ------------------------------------------------------------------ pipe book / distance
     def load_pipebook(self):
@@ -333,6 +347,7 @@ class MainWindow(QMainWindow):
         self.run.set("pipebook", {"path": dst, "launcher_at_m": pb.launcher_at_m})
         self.pipebook = pb
         self.viewer.pipebook = pb
+        self.runmap.set_pipebook(pb)
         self.viewer.redraw()
         self._info()
         QMessageBox.information(self, "Pipe book", f"{len(pb.items)} items loaded ({len(pb.bends())} bends).")
