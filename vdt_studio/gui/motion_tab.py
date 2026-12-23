@@ -72,7 +72,8 @@ class _Relay(QObject):
 INTRO = ("<p>See how the tool moved along this run, in 2D and 3D: speed, stops and starts, lurching, the all-sensor bumps and "
          "your weld marks, log by log, with a whole-run overview.</p>"
          "<p>It reads the odometer wheels, the sensor arms and the orientation sensor of every data log once and keeps the "
-         "result in the run's <b>motion</b> folder (about a minute for 150 logs). The run's own files are not changed.</p>")
+         "result in the run's <b>motion</b> folder (about a minute for 150 logs). The run's own files are not changed.</p>"
+         "<p>The same build gives the <b>Data viewer</b> the odometer distance it shows next to the mouse pointer.</p>")
 
 
 class MotionTab(QWidget):
@@ -345,6 +346,7 @@ class MotionTab(QWidget):
         if res.get("cancelled"):
             self._say("Cancelled", "<p>The tool motion data was not built.</p>", "Build tool motion data", self.start_build)
             return
+        self.main.viewer.reload_odo()                  # the build also wrote the odometer distance the data viewer shows
         self._refresh()
         if res.get("warnings"):
             QMessageBox.information(self, "Tool motion", "Built, but:\n" + "\n".join(res["warnings"][:8]))

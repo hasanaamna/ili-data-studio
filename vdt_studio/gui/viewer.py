@@ -6,12 +6,13 @@ import logging
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QLabel, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 
 from ..features.marks import SPAN_TYPES, Mark
+from ..motion import builder as motion_builder
 from ..processing import detect, sensors as sproc
 
 log = logging.getLogger("vdt.viewer")
@@ -45,6 +46,7 @@ class Viewer(QWidget):
         self.run = None
         self.store = None
         self.dist = None
+        self.odo = None                 # odometer distance of every COUNTER (motion.builder.OdoTable), or None
         self.pipebook = None
         self.cur_file = None
         self.overview_mode = False
@@ -114,6 +116,19 @@ class Viewer(QWidget):
         self.p_sens.addItem(self.dots)
         self.turn_curves = {}
         self.pb_label_items = []
+        # pointer readout: a dashed line and a small label with the odometer distance, on the sensor chart and the IMU strip
+        self._cursor = {}
+        for key, plot in (("sens", self.p_sens), ("turn", self.p_turn)):
+            line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#303030", width=1, style=Qt.DashLine))
+            label = pg.TextItem(color="#101010", anchor=(0, 1), fill=pg.mkBrush(255, 250, 205, 240),
+                                border=pg.mkPen("#a08c00"), ensureInBounds=True)
+            label.setFont(QFont("Arial", 10, QFont.Bold))
+            line.setZValue(50)
+            label.setZValue(60)
+            for it in (line, label):
+                plot.addItem(it, ignoreBounds=True)
+                it.setVisible(False)
+            self._cursor[key] = (plot, line, label)
 
         self.btn_prev.clicked.connect(lambda: self.step_file(-1))
         self.btn_next.clicked.connect(lambda: self.step_file(1))
@@ -125,6 +140,8 @@ class Viewer(QWidget):
         self.btn_reset.clicked.connect(self.reset_view)
         self.p_sens.scene().sigMouseClicked.connect(self._on_click)
         self.p_sens.scene().sigMouseMoved.connect(self._on_move)
+        self.glw.installEventFilter(self)
+        self.glw.viewport().installEventFilter(self)
         self.p_sens.sigXRangeChanged.connect(lambda *_: self._update_next_bend())
         for key, fn in (("M", lambda: self.btn_mark.toggle()), ("PgDown", lambda: self.step_file(1)),
                         ("PgUp", lambda: self.step_file(-1)), ("Ctrl+Z", self.undo)):
@@ -177,6 +194,7 @@ class Viewer(QWidget):
     def set_run(self, run, store, dist, pipebook):
         self.run, self.store, self.dist, self.pipebook = run, store, dist, pipebook
         self._launch_roll = None
+        self.reload_odo()
         self.cmb_file.clear()
         for f in run.files:
             tag = "" if f.get("odo_status") == "OK" else f"  [{f.get('odo_status')}]"
@@ -207,6 +225,15 @@ class Viewer(QWidget):
         self.btn_over.setChecked(False)
         if start is not None:
             self.show_file(start)
+
+    def reload_odo(self):
+        """(Re)read the run's odometer distance table; called when a run is opened and after the motion data was rebuilt."""
+        self.odo = None
+        if self.run is not None:
+            try:
+                self.odo = motion_builder.load_odo(self.run.dir)
+            except Exception as e:                       # a damaged table must never stop the viewer
+                log.warning("odometer distance table not loaded: %s", e)
 
     def _needed(self):
         p = self.run.profile
@@ -559,27 +586,72 @@ class Viewer(QWidget):
         return detect.clock_position(sensor_index, len(names), roll, self._launch_roll, top_i,
                                      bool(cfg.get("reversed", False)))
 
+    NO_ODO = "odo: not built yet (Tool motion tab > Build)"
+
+    def odo_text(self, counter):
+        """The odometer distance at a COUNTER for the pointer readout, e.g. 'odo 1,234.56 m'; None when there is none.
+
+        It comes from the wheel counters (built with the Tool motion data); without that table the distance model's
+        value is used when the run has one.
+        """
+        if self.odo is not None:
+            return f"odo {float(self.odo.at(counter)):,.2f} m"
+        arr = self._dist_arrays()
+        if arr is not None:
+            d = float(self.dist.anchors_m([counter])[0]) if self.dist.method == "anchors" else float(np.interp(counter, *arr))
+            return f"distance {d:,.2f} m"
+        return None
+
+    def _hide_cursor(self):
+        for _, line, label in self._cursor.values():
+            line.setVisible(False)
+            label.setVisible(False)
+
+    def eventFilter(self, obj, ev):
+        if obj in (self.glw, self.glw.viewport()) and ev.type() == QEvent.Leave:       # the pointer left the charts: no stale readout
+            self._hide_cursor()
+        return super().eventFilter(obj, ev)
+
     def _on_move(self, pos):
         if self.run is None or self.df is None:
             return
-        vb = self.p_sens.getViewBox()
-        if not vb.sceneBoundingRect().contains(pos):
+        # which chart is the pointer on: the sensor lines, or the IMU strip below them
+        hit = None
+        for key, (plot, line, label) in self._cursor.items():
+            if plot.isVisible() and plot.getViewBox().sceneBoundingRect().contains(pos):
+                hit = key
+                break
+        if hit is None:
+            self._hide_cursor()
             return
-        pt = vb.mapSceneToView(pos)
+        plot = self._cursor[hit][0]
+        pt = plot.getViewBox().mapSceneToView(pos)
         c = int(round(pt.x()))
         if c < 0 or c >= max(1, self.run.total_rows):
+            self._hide_cursor()
             return
         n, rc = self.run.locate(c)
-        k = int(round(pt.y()))
-        names = self.run.sensor_columns
-        sname = names[k] if 0 <= k < len(names) else ""
+        odo = self.odo_text(c)
+        for key, (p, line, label) in self._cursor.items():
+            line.setValue(c)
+            line.setVisible(p.isVisible() and odo is not None)
+            label.setVisible(key == hit and odo is not None)
+        if odo is not None:
+            _, _, label = self._cursor[hit]
+            label.setText(odo)
+            label.setPos(pt.x(), pt.y())
         txt = f"COUNTER {c:,} | data log {n} raw {rc:,}"
         arr = self._dist_arrays()
         if arr is not None:
             d = float(self.dist.anchors_m([c])[0]) if self.dist.method == "anchors" else float(np.interp(c, *arr))
             txt += f" | {d:,.2f} m"
-        if sname:
-            txt += f" | {sname}{' (NOT USED)' if sname in self.run.profile.not_used else ''} | clock {self.clock_at(c, k)}"
+        txt += f" | {odo or self.NO_ODO}"
+        if hit == "sens":
+            k = int(round(pt.y()))
+            names = self.run.sensor_columns
+            sname = names[k] if 0 <= k < len(names) else ""
+            if sname:
+                txt += f" | {sname}{' (NOT USED)' if sname in self.run.profile.not_used else ''} | clock {self.clock_at(c, k)}"
         self.status.emit(txt)
 
     # ------------------------------------------------------------------ suggestions
