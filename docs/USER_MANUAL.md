@@ -149,6 +149,7 @@ Copy the whole run folder to move a run to another laptop. Open it with **File >
 - The top bar: **Prev log / Next log** (or PageUp / PageDown, Left / Right), the data log list (logs where the odometer is not working are tagged), **Whole run** (every Nth row of the run), **Mark mode (M)**, **Box zoom**, **Reset view**.
 - The main chart shows every sensor as a line, in ring order, coloured by MCU. NOT USED sensors are grey.
 - The strip below shows roll, pitch and yaw as the change from the start of the shown data (degrees).
+- **2D bend view**: the ring in the top right corner of the sensor chart follows the mouse. Each of the 30 working sensors is a bar on a circle (the pipe wall): pointing inwards = arm pressed closed, outwards = arm open, measured against that sensor's own level over the surrounding 10 s; grey dots are the NOT USED places, hollow dots are sensors on their end stop. About half closed and half open is what a bend looks like; all on one side is what a girth weld looks like. The box under the ring sets which way the counts go (default: counts up = closed, because the counts go up at the girth welds).
 - Mouse: wheel = zoom, drag = pan, right-click = more options. The status bar shows the counter, data log, raw counter, distance, odometer distance, sensor and clock position under the mouse. A yellow label with the odometer distance (for example `odo 660.18 m`) and a dashed line follow the pointer over the sensor chart and the turn strip (chapter 5.2).
 - **View > Chart only** (C) hides the side panels; **F11** is full screen.
 

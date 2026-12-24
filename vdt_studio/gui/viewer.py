@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
 from ..features.marks import SPAN_TYPES, Mark
 from ..motion import builder as motion_builder
 from ..processing import detect, sensors as sproc
+from .bendring import BendRing
 
 log = logging.getLogger("vdt.viewer")
 pg.setConfigOptions(antialias=False, background="w", foreground="k")
@@ -140,6 +141,9 @@ class Viewer(QWidget):
         self.btn_reset.clicked.connect(self.reset_view)
         self.p_sens.scene().sigMouseClicked.connect(self._on_click)
         self.p_sens.scene().sigMouseMoved.connect(self._on_move)
+        self.ring = BendRing(self.glw)
+        self.ring.setFixedWidth(300)
+        self.ring.show()
         self.glw.installEventFilter(self)
         self.glw.viewport().installEventFilter(self)
         self.p_sens.sigXRangeChanged.connect(lambda *_: self._update_next_bend())
@@ -608,9 +612,28 @@ class Viewer(QWidget):
             label.setVisible(False)
 
     def eventFilter(self, obj, ev):
+        if obj is self.glw and ev.type() == QEvent.Resize:
+            self._place_ring()
         if obj in (self.glw, self.glw.viewport()) and ev.type() == QEvent.Leave:       # the pointer left the charts: no stale readout
             self._hide_cursor()
         return super().eventFilter(obj, ev)
+
+    def _place_ring(self):
+        r = self.ring
+        r.adjustSize()
+        r.move(max(0, self.glw.width() - r.width() - 70), 8)
+        r.raise_()
+
+    def _ring_update(self, c, n):
+        if self.df is None or self.run is None or not self.run.sensor_columns:
+            return
+        try:
+            self.ring.show_at(self.df, c, self.run.sensor_columns, self.run.profile.not_used,
+                              float(self.run.profile.raw.get("sample_rate_hz") or 1500),
+                              self.run.profile.run_opts.get("overview_step", 40) if self.overview_mode else 1,
+                              f"data log {n}, {self.odo_text(c) or 'COUNTER %d' % c}")
+        except Exception:
+            log.exception("bend ring")
 
     def _on_move(self, pos):
         if self.run is None or self.df is None:
@@ -640,6 +663,7 @@ class Viewer(QWidget):
             _, _, label = self._cursor[hit]
             label.setText(odo)
             label.setPos(pt.x(), pt.y())
+        self._ring_update(c, n)
         txt = f"COUNTER {c:,} | data log {n} raw {rc:,}"
         arr = self._dist_arrays()
         if arr is not None:
