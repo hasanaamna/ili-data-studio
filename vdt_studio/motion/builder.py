@@ -20,19 +20,22 @@ the CSV copies of the data logs (DataLogs-N.csv, columns ODDO1..ODDO4).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import re
 import shutil
+import sys
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
 
 from ..features.marks import MarkStore
-from ..storage.run import Run
+from ..storage.run import Run, stitch_part
 
 log = logging.getLogger("vdt.motion")
 
@@ -46,6 +49,8 @@ WHEEL_COLS = ["ODDO1", "ODDO2", "ODDO3", "ODDO4"]
 CHUNK = 10             # logs per data file
 MOTION_DIR = "motion"
 ODO_FILE = "odo.npz"   # odometer distance of every COUNTER of the run (see OdoTable)
+RESULTS_FILE = "records.json"   # per-log results of the last build, so a rebuild after new weld marks does not read the logs again
+RESULTS_VERSION = 1             # change it when _log_core changes (the code fingerprint in the file does that too, where the source is there)
 
 
 class MotionError(Exception):
@@ -312,12 +317,27 @@ def _live_columns(run):
     return live, np.array(arm_of)
 
 
-def _log_record(n, S, odo, imu, roll_sd, pitch_sd, p, pool, marks, d_state):
-    """Motion record and statistics of one data log.
+def _fill_gaps(S):
+    """S with every missing value replaced by the median of its sensor (0 for a sensor without any value)."""
+    gap = np.isnan(S)
+    fill = np.zeros(S.shape[1])
+    if gap.any():                                            # only the sensors that have a gap need their median
+        cols = np.flatnonzero(gap.any(axis=0))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            med = np.nanmedian(S[:, cols], axis=0)
+        fill[cols] = np.where(np.isnan(med), 0.0, med)
+    return np.where(gap, fill, S)
+
+
+def _log_core(n, S, odo, imu, roll_sd, pitch_sd, p, pool, d_state):
+    """Motion record (without the weld marks), statistics and number of rows used of one data log.
 
     S    (rows, live sensors)   odo (rows, wheels) in mm    imu (rows, 3) roll, pitch, yaw
     pool running state shared by the logs of the run (noise level of logs that hardly move uses the other logs)
-    marks  this log's weld marks;  d_state  running distance for the gaps between marks
+    d_state  running distance of the run; this log's table (rows, metres run) goes to d_state["odo"][n]
+    Nothing here depends on the weld marks: the results are kept (see _save_results), and a rebuild after new marks only
+    places the marks again (_marks_of_log).
     """
     W, B, DT = p.W, p.B, p.DT
     arm_ids, arm_of = pool["arm_ids"], pool["arm_of"]
@@ -357,19 +377,11 @@ def _log_record(n, S, odo, imu, roll_sd, pitch_sd, p, pool, marks, d_state):
     arms = np.stack([zb[:, arm_of == a].max(1) for a in arm_ids], axis=1)
     ang = imu[: nb * W].reshape(nb, W, 3)[:, W // 2, :]
 
-    # -- distance for the gaps between weld marks: fastest wheel while the arms move, 0.1 s blocks
+    # -- the distance run so far, for the gaps between weld marks: fastest wheel while the arms move, 0.1 s blocks
     ob = odo[: nb150 * B].reshape(nb150, B, -1)
     dinc = np.clip(ob[:, -1, :] - ob[:, 0, :], 0, 1000).max(axis=1) * (rng > 100) / 1000.0 if nb150 else np.zeros(0)
     cum = np.concatenate([[0.0], np.cumsum(dinc)]) + d_state["D"]
     xs = np.arange(0, nb150 * B + 1, B)
-    mlist = []
-    for m in marks:
-        if m["row"] >= N:
-            continue
-        D = float(np.interp(m["row"], xs, cum))
-        gap = None if d_state["last"] is None else round(D - d_state["last"], 1)
-        d_state["last"] = D
-        mlist.append({"i": int(m["row"] // W), "gap": gap, "s": round(m["s"], 1), "hi": m["hi"], "auto": m["auto"]})
     d_state.setdefault("odo", {})[n] = (xs, cum)             # rows of this log and the running distance there (for OdoTable)
     d_state["D"] = float(cum[-1])
 
@@ -408,12 +420,33 @@ def _log_record(n, S, odo, imu, roll_sd, pitch_sd, p, pool, marks, d_state):
            "sb": np.clip(np.round(sb * 10), 0, 300).astype(int).tolist(),
            "arms": np.clip(np.round(arms.T * 10), 0, 120).astype(int).tolist(),
            "roll": np.round(ang[:, 0] * 10).astype(int).tolist(), "pitch": np.round(ang[:, 1] * 10).astype(int).tolist(),
-           "yaw": np.round(ang[:, 2] * 10).astype(int).tolist(), "marks": mlist}
+           "yaw": np.round(ang[:, 2] * 10).astype(int).tolist()}
     st = {"n": int(n), "nb": int(nb), "moving": mvf, "travel": float(vm.sum() * DT), "stops": stops, "starts": starts,
           "p5": p5, "p50": p50, "p95": p95, "speed_period": sp, "bump_period": bp, "corr": corr,
           "roll_sd": roll_sd, "pitch_sd": pitch_sd, "arm_moving": arm_moving,
           "v1": np.round(v[: ns * p.BPS].reshape(ns, p.BPS).mean(1) * 100).astype(int).tolist(),
           "s1": np.clip(np.round(sb[: ns * p.BPS].reshape(ns, p.BPS).max(1) * 10), 0, 300).astype(int).tolist()}
+    return rec, st, N
+
+
+def _marks_of_log(N, xs, cum, marks, d_state, p):
+    """The log's weld marks with their gap to the previous mark (the distance run so far is `cum` at the rows `xs`)."""
+    out = []
+    for m in marks:
+        if m["row"] >= N:
+            continue
+        D = float(np.interp(m["row"], xs, cum))
+        gap = None if d_state["last"] is None else round(D - d_state["last"], 1)
+        d_state["last"] = D
+        out.append({"i": int(m["row"] // p.W), "gap": gap, "s": round(m["s"], 1), "hi": m["hi"], "auto": m["auto"]})
+    return out
+
+
+def _log_record(n, S, odo, imu, roll_sd, pitch_sd, p, pool, marks, d_state):
+    """Motion record and statistics of one data log: _log_core, then this log's weld marks (d_state keeps the last mark)."""
+    rec, st, N = _log_core(n, S, odo, imu, roll_sd, pitch_sd, p, pool, d_state)
+    xs, cum = d_state["odo"][n]
+    rec["marks"] = _marks_of_log(N, xs, cum, marks, d_state, p)
     return rec, st
 
 
@@ -620,9 +653,163 @@ def _summaries(ov, recs, ctx, p):
     ov["sumtext"] = t1 + t2 + t3
 
 
+# --------------------------------------------------------------------------------------------- results kept between builds
+_CODE_FINGERPRINT = []
+
+
+def _code_fingerprint():
+    """Fingerprint of the code that computes the per-log results (this file and the run reader): after any edit of it the
+    kept results are stale."""
+    if not _CODE_FINGERPRINT:
+        h = hashlib.sha1(str(RESULTS_VERSION).encode())
+        try:
+            for path in (__file__, sys.modules[Run.__module__].__file__):
+                with open(path, "rb") as fh:
+                    h.update(fh.read())
+        except (OSError, TypeError, KeyError):
+            h.update(b"no source")
+        _CODE_FINGERPRINT.append(h.hexdigest())
+    return _CODE_FINGERPRINT[0]
+
+
+def _results_signature(run, rate, live, imu_cols, wheels):
+    """Everything the per-log results depend on, except the weld marks: the code, the settings, and the size and time of
+    every data file (data logs and wheel copies) they were computed from.  None when a file cannot be looked at."""
+    files = []
+    try:
+        for f in run.files:
+            st = os.stat(os.path.join(run.parts_dir, stitch_part(f["n"])))
+            row = [int(f["n"]), int(f["rows"]), int(f["offset"]), st.st_size, st.st_mtime_ns]
+            if wheels.kind == "csv":
+                try:
+                    c = os.stat(os.path.join(wheels.folder, f"DataLogs-{f['n']}.csv"))
+                    row += [c.st_size, c.st_mtime_ns]
+                except OSError:
+                    row += [None, None]                      # no wheel copy of this log (it is reported as such)
+            files.append(row)
+    except OSError:
+        return None
+    return {"code": _code_fingerprint(), "rate": float(rate), "live": list(live), "imu": [str(c) for c in imu_cols],
+            "wheels": [wheels.kind, wheels.folder, [[c, float(s)] for c, s in wheels.cols]], "files": files}
+
+
+def _save_results(run_dir, sig, saved, warnings_list):
+    """Keep the per-log results next to the motion data.  Failing to do so only costs the next rebuild its speed."""
+    if sig is None:
+        return
+    path = os.path.join(motion_dir(run_dir), RESULTS_FILE)
+    try:
+        os.makedirs(motion_dir(run_dir), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(sig, separators=(",", ":")) + "\n")
+            fh.write(json.dumps({"warnings": warnings_list, "logs": saved}, separators=(",", ":")))      # dumps: json.dump is 5 x slower
+        os.replace(path + ".tmp", path)
+    except (OSError, TypeError, ValueError) as e:
+        log.warning("the per-log results of the tool motion build could not be kept (%s); the next rebuild reads the logs again", e)
+
+
+def _load_results(run, sig):
+    """The per-log results kept by the last build, when they come from exactly the data and code of now; else None."""
+    if sig is None:
+        return None
+    try:
+        with open(os.path.join(motion_dir(run.dir), RESULTS_FILE), encoding="utf-8") as fh:
+            if json.loads(fh.readline()) != json.loads(json.dumps(sig)):
+                return None
+            body = json.load(fh)
+        logs = {int(k): v for k, v in body["logs"].items()}
+        warns = [str(w) for w in body["warnings"]]
+        for f in run.files:                                  # every log is there, or was left out for being too short
+            e = logs.get(f["n"])
+            if e is None:
+                if not any(w.startswith(f"log {f['n']} is too short") for w in warns):
+                    return None
+            elif not all(k in e for k in ("N", "rec", "st", "cum")):
+                return None
+        return {"logs": logs, "warnings": warns}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None                                          # none kept yet, or damaged: read the logs
+
+
+def _replay_results(saved, run, marks, p, d_state):
+    """The motion records and statistics of the run from the kept per-log results, with the weld marks of now."""
+    recs, stats = {}, {}
+    for f in run.files:
+        n = f["n"]
+        e = saved["logs"].get(n)
+        if e is None:
+            continue
+        cum = np.array(e["cum"], np.float64)
+        xs = np.arange(0, (len(cum) - 1) * p.B + 1, p.B)
+        d_state.setdefault("odo", {})[n] = (xs, cum)
+        d_state["D"] = float(cum[-1])
+        recs[n] = {**e["rec"], "marks": _marks_of_log(int(e["N"]), xs, cum, marks.get(n, []), d_state, p)}
+        stats[n] = e["st"]
+    return recs, stats
+
+
+# --------------------------------------------------------------------------------------------- reading the logs
+def _prepare_log(run, n, cols, wheels):
+    """Data frame and wheel counters of log n (the worker thread reads the next log while the current one is worked out).
+    A failure to read the wheels is handed on, not raised: a log that is too short never needs them."""
+    df = run.load_file(n, cols, cache=False)             # each log once: nothing to keep
+    try:
+        odo = wheels.read(n, df)
+    except Exception as e:
+        odo = e
+    return df, odo
+
+
+def _compute_logs(run, p, live, arm_ids, arm_of, imu_cols, wheels, marks, d_state, progress, cancel):
+    """Read every data log and work out how the tool moved: (recs, stats, warnings, per-log results to keep), None if cancelled."""
+    pool = {"mad": [], "bg": [], "arm_ids": arm_ids, "arm_of": arm_of}
+    recs, stats, warnings_list, saved = {}, {}, [], {}
+    cols = live + imu_cols + wheels.run_columns()
+    total = len(run.files)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="motion-read") as reader:
+        ahead = reader.submit(_prepare_log, run, run.files[0]["n"], cols, wheels)
+        for k, f in enumerate(run.files):
+            if cancel is not None and cancel.is_set():
+                return None                                  # leaving the block waits for the log being read
+            n = f["n"]
+            if progress:
+                progress(k, total, f"data log {n}")
+            df, odo = ahead.result()
+            ahead = reader.submit(_prepare_log, run, run.files[k + 1]["n"], cols, wheels) if k + 1 < total else None
+            S = _fill_gaps(df[live].to_numpy(float))
+            if len(S) < 2 * p.B:
+                warnings_list.append(f"log {n} is too short ({len(S)} rows) and was left out")
+                continue
+            if isinstance(odo, Exception):
+                raise odo
+            if odo is None:
+                warnings_list.append(f"no wheel data for log {n}")
+                odo = np.zeros((len(S), 1))
+            elif k == 0:
+                agree = wheels.agreement(n, df, live[0])
+                if agree is not None and agree < 0.5:
+                    raise MotionError("The wheel CSV files do not line up with this run (the sensor values differ). "
+                                      "Choose the folder with the CSV copies of the same data logs.")
+            if np.isnan(odo).any():
+                odo = pd.DataFrame(odo).ffill().bfill().fillna(0.0).to_numpy()
+            imu = df[imu_cols].to_numpy(float)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                roll_sd, pitch_sd = float(np.nanstd(imu[:, 0])), float(np.nanstd(imu[:, 1]))
+            imu = pd.DataFrame(imu).ffill().bfill().fillna(0.0).to_numpy()
+            rec, stats[n], N = _log_core(n, S, odo, imu, roll_sd, pitch_sd, p, pool, d_state)
+            xs, cum = d_state["odo"][n]
+            saved[n] = {"N": int(N), "rec": rec, "st": stats[n], "cum": cum.tolist()}
+            recs[n] = {**rec, "marks": _marks_of_log(N, xs, cum, marks.get(n, []), d_state, p)}
+    return recs, stats, warnings_list, saved
+
+
 # --------------------------------------------------------------------------------------------- main entry
 def build(run_dir, wheel_dir=None, progress=None, cancel=None):
-    """Build the motion data of a run into <run>/motion/data.  Returns a summary dict ({"cancelled": True} if cancelled)."""
+    """Build the motion data of a run into <run>/motion/data.  Returns a summary dict ({"cancelled": True} if cancelled).
+
+    The data logs are read and worked out once: the results of every log (all but the weld marks) are kept in
+    <run>/motion/records.json, and a rebuild after the weld marks changed only places the marks again."""
     t_start = time.time()
     run = Run(run_dir)                       # own Run object: the window's one is used by the GUI thread meanwhile
     prof = run.profile
@@ -632,51 +819,29 @@ def build(run_dir, wheel_dir=None, progress=None, cancel=None):
     arm_ids = sorted(set(arm_of.tolist()))
     if not run.files:
         raise MotionError("This run has no data logs.")
-    saved = load_settings(run.dir)
-    wheels = Wheels.for_run(run, wheel_dir or saved.get("wheel_dir"))
+    saved_settings = load_settings(run.dir)
+    wheels = Wheels.for_run(run, wheel_dir or saved_settings.get("wheel_dir"))
     imu_cols = [prof.imu.get("roll"), prof.imu.get("pitch"), prof.imu.get("yaw")]
     if not all(c and c in run.columns for c in imu_cols):
         raise MotionError("This run has no roll / pitch / yaw columns.")
     marks = _weld_marks(run)
     marks_all = [m for v in marks.values() for m in v]
-    pool = {"mad": [], "bg": [], "arm_ids": arm_ids, "arm_of": arm_of}
     d_state = {"D": 0.0, "last": None}
-    recs, stats, warnings_list = {}, {}, []
-    total = len(run.files)
-    for k, f in enumerate(run.files):
+    sig = _results_signature(run, rate, live, imu_cols, wheels)
+    kept = _load_results(run, sig)
+    if kept is not None:
         if cancel is not None and cancel.is_set():
             return {"cancelled": True}
-        n = f["n"]
-        if progress:
-            progress(k, total, f"data log {n}")
-        df = run.load_file(n, live + imu_cols + wheels.run_columns(), cache=False)       # each log once: nothing to keep
-        S = df[live].to_numpy(float)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            med = np.nanmedian(S, axis=0)
-        S = np.where(np.isnan(S), np.where(np.isnan(med), 0.0, med), S)
-        if len(S) < 2 * p.B:
-            warnings_list.append(f"log {n} is too short ({len(S)} rows) and was left out")
-            continue
-        odo = wheels.read(n, df)
-        if odo is None:
-            warnings_list.append(f"no wheel data for log {n}")
-            odo = np.zeros((len(S), 1))
-        elif k == 0:
-            agree = wheels.agreement(n, df, live[0])
-            if agree is not None and agree < 0.5:
-                raise MotionError("The wheel CSV files do not line up with this run (the sensor values differ). "
-                                  "Choose the folder with the CSV copies of the same data logs.")
-        if np.isnan(odo).any():
-            odo = pd.DataFrame(odo).ffill().bfill().fillna(0.0).to_numpy()
-        imu = df[imu_cols].to_numpy(float)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            roll_sd, pitch_sd = float(np.nanstd(imu[:, 0])), float(np.nanstd(imu[:, 1]))
-        imu = pd.DataFrame(imu).ffill().bfill().fillna(0.0).to_numpy()
-        recs[n], stats[n] = _log_record(n, S, odo, imu, roll_sd, pitch_sd, p, pool, marks.get(n, []), d_state)
+        recs, stats = _replay_results(kept, run, marks, p, d_state)
+        warnings_list, to_keep = kept["warnings"], None
+    else:
+        got = _compute_logs(run, p, live, arm_ids, arm_of, imu_cols, wheels, marks, d_state, progress, cancel)
+        if got is None:
+            return {"cancelled": True}
+        recs, stats, warnings_list, to_keep = got
     if not recs:
         raise MotionError("No data log of this run is long enough to analyse.")
+    total = len(run.files)
     if progress:
         progress(total, total, "summary")
     ov = _overview(recs, stats, marks, arm_ids, p)
@@ -690,11 +855,15 @@ def build(run_dir, wheel_dir=None, progress=None, cancel=None):
             "marks_sig": marks_signature(run.dir), "seconds": round(time.time() - t_start, 1), "warnings": warnings_list[:50]}
     meta["odo_total_m"] = _write_odo(run, d_state, wheels, ov["meta"]["built"])
     _write(run.dir, ov, recs, meta)
+    if to_keep is not None:
+        _save_results(run.dir, sig, to_keep, warnings_list)
     if wheels.kind == "csv":
-        saved["wheel_dir"] = wheels.folder
-        save_settings(run.dir, saved)
-    log.info("motion data built for %s: %d logs in %.1f s", run.dir, len(recs), meta["seconds"])
-    return {"logs": len(recs), "seconds": meta["seconds"], "warnings": warnings_list, "dir": data_dir(run.dir)}
+        saved_settings["wheel_dir"] = wheels.folder
+        save_settings(run.dir, saved_settings)
+    log.info("motion data built for %s: %d logs in %.1f s%s", run.dir, len(recs), meta["seconds"],
+             " (the data logs were not read again)" if to_keep is None else "")
+    return {"logs": len(recs), "seconds": meta["seconds"], "warnings": warnings_list, "dir": data_dir(run.dir),
+            "logs_read": to_keep is not None}
 
 
 def _write(run_dir, ov, recs, meta):

@@ -96,7 +96,7 @@ class MotionTab(QWidget):
         self.lbl_status.setWordWrap(True)
         self.lbl_status.setTextFormat(Qt.RichText)
         self.btn_rebuild = QPushButton("Rebuild…")
-        self.btn_rebuild.setToolTip("Read all data logs again (after changing weld marks, or to use another wheel data folder)")
+        self.btn_rebuild.setToolTip("Update the replay (after changing weld marks, or to use another wheel data folder)")
         self.btn_browser = QPushButton("Open in web browser")
         self.btn_browser.setToolTip("Show the same replay in your web browser")
         head.addWidget(self.lbl_status, 1)
@@ -270,7 +270,8 @@ class MotionTab(QWidget):
         has_csv = (meta.get("wheels") or {}).get("kind") == "csv"
         box = QMessageBox(self)
         box.setWindowTitle("Rebuild tool motion data")
-        box.setText("Read all data logs again and rebuild the replay?\nThis takes about a minute for 150 logs.")
+        box.setText("Rebuild the replay with the current weld marks?\nA few seconds when only the weld marks changed since the last build; "
+                    "the data logs are read again (about a minute for 150 logs) only if they changed or you choose another wheel data folder.")
         b_go = box.addButton("Rebuild", QMessageBox.AcceptRole)
         b_dir = box.addButton("Use another wheel data folder…", QMessageBox.ActionRole) if has_csv else None
         box.addButton(QMessageBox.Cancel)

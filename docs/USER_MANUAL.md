@@ -194,7 +194,7 @@ The third tab of the main window, **Tool motion (2D / 3D)** (View > Tool motion 
 
 How to read it: **stuck and shoot** is a restart after a stop of one second or more that reaches 3 m/s within 6 s. A weld mark is called **close** when it is less than 8 m after the previous one (two pipe joints are about 12 m apart). Wheel slip is not removed, so a log where the wheels turn but the arms hardly move is shown as "wheels only".
 
-If you change weld marks, the tab tells you that the replay is out of date; press **Rebuild...** (it can also use another wheel data folder). The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.
+If you change weld marks, the tab tells you that the replay is out of date; press **Rebuild...** (it can also use another wheel data folder). When only the weld marks changed, this takes a few seconds: the Studio keeps what it worked out from the data logs in `motion/records.json` and only places the marks again; it reads the logs again if they, the wheel copies or the wheel folder changed. The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.
 
 ### 5.2 Odometer distance under the mouse pointer
 
@@ -308,7 +308,7 @@ VDT_ILI_Studio_CLI.exe --cli export "E:\Run\EGP26_RUN" --out "E:\Run\EXPORT" --f
 | Distance axis shows nothing | Set up Tools > Distance calibration (at least the launcher and one more anchor). |
 | Import stopped (power cut, cancel) | Start the same import again: finished files are kept. |
 | Tool motion tab asks for a wheel data folder | The raw MCU files have no wheel counters in the profile columns. Choose the folder with the DataLogs-N.csv copies (ODDO1 to ODDO4). |
-| Tool motion tab says the weld marks have changed | Press Rebuild... to read the logs again with the new marks. |
+| Tool motion tab says the weld marks have changed | Press Rebuild... to update the replay with the new marks (a few seconds). |
 | The status bar says `odo: not built yet` and no label follows the mouse | Open the Tool motion tab and press Build tool motion data; the same build writes the odometer distance. |
 | Something else goes wrong | Tools > Open log folder and send the newest log file and the run's run.log to VDT. |
 
