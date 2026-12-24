@@ -214,6 +214,17 @@ class BendRing(QFrame):
             p.addItem(lab)
             self._labels.append(lab)
 
+    def _draw_idle(self):
+        """All the working sensors in grey, before the pointer has been on the chart."""
+        m = self.model
+        n = len(m.ring)
+        slot = np.array([m.ring.index(s) for s in m.used])
+        a = np.deg2rad((slot + 0.5) * 360.0 / n)
+        for c in (self.c_closed, self.c_open, self.arrow):
+            c.setData([], [])
+        self.dots.setData(x=np.sin(a), y=np.cos(a), data=[f"{nm}  (ring slot {sl})" for nm, sl in zip(m.used, slot)],
+                          brush=[pg.mkBrush(C_QUIET)] * len(slot), pen=[pg.mkPen("#fff", width=0.5)] * len(slot), size=9)
+
     def clear(self, text):
         self.lbl.setText(text)
         self.last = {}
@@ -234,6 +245,7 @@ class BendRing(QFrame):
         a = np.deg2rad((un + 0.5) * 360.0 / n)
         self.unused.setData(np.sin(a), np.cos(a))
         self.lbl.setText("Move the pointer over the sensor chart.")
+        self._draw_idle()
         self._fill_lists()
 
     # ------------------------------------------------------------------------------------------ the two lists
