@@ -220,13 +220,21 @@ Marking the **LAUNCHER** sets distance 0. Marks are kept by COUNTER, so they sta
 
 ### 6.1 Suggestions (you confirm)
 
-**Tools > Suggest bends** (Ctrl+B) looks for turns in yaw and pitch in the shown data. **Tools > Suggest girth welds** (Ctrl+W) looks for rows where at least a quarter of the sensors deflect together in the shown data log. Nothing is marked until you press **Accept**:
+Nothing is marked until you press **Accept**. Three commands look for places to mark:
+
+- **Tools > Suggest bends** (Ctrl+B) lists the turns of the shown data. When the Tool motion data has been built (Tool motion tab, **Build**) they are the turns the IMU found along the odometer: a *bend* (the heading turns and stays turned), a *possible bend* (a turn near the limit of what the IMU can tell from noise) or a *gentle turn*. A jolt (the heading turns and comes back) and the start of the run are never suggested. Without the Tool motion data the turn rate of the shown data log is compared with its own usual level.
+- **Tools > Suggest girth welds (this data log)** (Ctrl+W) lists the places where nearly every working arm kicks at the same moment while the tool moves. Sensors marked NOT USED are left out; a dent that moves only a few arms is not a weld.
+- **Tools > Suggest girth welds (whole run)** (Ctrl+Shift+W) does the same for every data log (about 20 seconds, with a progress bar and **Cancel**).
+
+Welds that already have a girth weld mark are left out. With a distance (the odometer table of the Tool motion data) the spacing of the welds is checked as well: a bump less than 8 m from a stronger one is scored low ("probably not a separate weld", typical of a tool that sticks and shoots), and where two welds are 17 m or more apart a weaker bump near the places where the missing pipes would end is offered as a guess.
 
 ![Bend suggestions](img/05_bend_suggestions.png)
 
-Double-click a row to see it on the chart, choose the type in **Accept as**, then **Accept**, **Accept all** or **Reject**.
+The list shows the counters, the data log, the **Distance m** (when the run has a distance), the **Score %** and why the place was suggested. Suggestions that score under 40 % are hidden until you tick **Also show the weak ones**; **Accept all shown** marks only what the list shows. Double-click a row to see it on the chart, choose the type in **Accept as**, then **Accept** or **Reject**. The reason is kept in the mark's comment.
 
 ![Weld suggestions](img/06_weld_suggestions.png)
+
+On the 26 in test run the weld finder agrees with the 243 welds that were marked there by hand and by analysis: 96 % of what it suggests is one of them, and it finds 98 % of them. The bend finder finds 7 of the 9 turns that the IMU shows along the odometer when it works on one data log at a time, and all 9 when the Tool motion data is built.
 
 ## 7. Distance and the pipe book
 
@@ -273,7 +281,7 @@ Typical anchors workflow:
 | `_STITCH_REPORT.csv` | per file: first counter, rows, odometer status, missing MCUs, and per MCU rows / bad / duplicate / filled / blank |
 | `_FEATURES.csv`, `_BENDS.csv` | TYPE, COUNTER, COUNTER_END, MID_COUNTER, FILE_NO, RAW_COUNTER, DISTANCE_M, CLOCK, PIPEBOOK_REF, PIPEBOOK_M, DIST_MINUS_PIPEBOOK_M, COMMENT |
 | `_DISTANCE_ANCHORS.csv` | COUNTER, FILE_NO, RAW_COUNTER, DISTANCE_M of every anchor |
-| `_RUN_REPORT.pdf` | run summary, IMU overview chart, features and bends, stitch statistics per file |
+| `_RUN_REPORT.pdf` | run summary, IMU overview chart, the turns the IMU found along the odometer (when the Tool motion data is built), features and bends with their distance, stitch statistics per file |
 | `EXPORT_INFO.json` | software version, profile, run, distance method and the time of every export |
 
 The file name prefix comes from the profile (tool type + size, e.g. EGP26). DISTANCE_MM is blank when no distance is set up. The stitched CSV of the 26 inch raw profile has the same 82 columns as the earlier EGP26_STITCHED files.
@@ -341,7 +349,7 @@ SerialNo (restarts per log), ROLL, PITCH, YAW, ODDO1, ODDO1_SPEED, ODDO2, ODDO2_
 | Ctrl+G | go to data log |
 | M | mark mode on / off |
 | Ctrl+Z | undo last mark change |
-| Ctrl+B / Ctrl+W | suggest bends / welds |
+| Ctrl+B / Ctrl+W / Ctrl+Shift+W | suggest bends / welds (this data log) / welds (whole run) |
 | Ctrl+D | distance calibration |
 | Ctrl+P | tool profiles |
 | C / F11 | chart only / full screen |

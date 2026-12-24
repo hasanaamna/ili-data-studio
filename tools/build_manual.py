@@ -23,7 +23,7 @@ def html():
     os.makedirs(os.path.join(RES, "img"), exist_ok=True)
     for f in os.listdir(os.path.join(ROOT, "docs", "img")):
         shutil.copy(os.path.join(ROOT, "docs", "img", f), os.path.join(RES, "img", f))
-    open(os.path.join(RES, "USER_MANUAL.html"), "w", encoding="utf-8").write(
+    open(os.path.join(RES, "USER_MANUAL.html"), "w", encoding="utf-8", newline="\n").write(
         f"<html><head><meta charset='utf-8'><title>VDT ILI Data Studio manual</title><style>{CSS}</style></head><body>{body}</body></html>")
 
 

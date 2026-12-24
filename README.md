@@ -22,7 +22,8 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
   whole-run overview. Built once per run into `<run>/motion`; the run's own files are never changed. The same build
   writes the odometer distance of every row, which the viewer shows next to the mouse pointer (`odo 660.18 m`).
 * Feature marking (launcher, receiver, bends, welds, valves, tees, AGMs, dents, custom) with clock position,
-  pipe book matching, bend / weld suggestions to confirm.
+  pipe book matching, bend / weld suggestions to confirm (welds: every working arm kicking together, spacing checked on
+  the odometer, also for the whole run; bends: the turns the IMU finds along the odometer).
 * Distance from odometer or from anchors (launcher + bends matched to the pipe book).
 * Exports: stitched CSV (legacy 82-column layout for the 26in tool), column map, stitch report,
   feature / bend lists, distance anchors, PDF report, EXPORT_INFO.json with the version.

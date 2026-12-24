@@ -325,10 +325,17 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 <p>Feature types: LAUNCHER, RECEIVER, BEND_FIELD, BEND_HOT_INDUCTION, BEND_ELBOW, BEND, GIRTH_WELD, VALVE, TEE, FLANGE, REDUCER, AGM, CASING_CROSSING, SLEEVE, DENT_OVALITY, WT_CHANGE, SUPPORT, METAL_LOSS, ANOMALY, CUSTOM.</p>
 <p>Marking the <strong>LAUNCHER</strong> sets distance 0. Marks are kept by COUNTER, so they stay in place when you change logs. Marks are saved at once to <code>marks.json</code>; <strong>File &gt; Backup marks</strong> makes a copy.</p>
 <h3>6.1 Suggestions (you confirm)</h3>
-<p><strong>Tools &gt; Suggest bends</strong> (Ctrl+B) looks for turns in yaw and pitch in the shown data. <strong>Tools &gt; Suggest girth welds</strong> (Ctrl+W) looks for rows where at least a quarter of the sensors deflect together in the shown data log. Nothing is marked until you press <strong>Accept</strong>:</p>
+<p>Nothing is marked until you press <strong>Accept</strong>. Three commands look for places to mark:</p>
+<ul>
+<li><strong>Tools &gt; Suggest bends</strong> (Ctrl+B) lists the turns of the shown data. When the Tool motion data has been built (Tool motion tab, <strong>Build</strong>) they are the turns the IMU found along the odometer: a <em>bend</em> (the heading turns and stays turned), a <em>possible bend</em> (a turn near the limit of what the IMU can tell from noise) or a <em>gentle turn</em>. A jolt (the heading turns and comes back) and the start of the run are never suggested. Without the Tool motion data the turn rate of the shown data log is compared with its own usual level.</li>
+<li><strong>Tools &gt; Suggest girth welds (this data log)</strong> (Ctrl+W) lists the places where nearly every working arm kicks at the same moment while the tool moves. Sensors marked NOT USED are left out; a dent that moves only a few arms is not a weld.</li>
+<li><strong>Tools &gt; Suggest girth welds (whole run)</strong> (Ctrl+Shift+W) does the same for every data log (about 20 seconds, with a progress bar and <strong>Cancel</strong>).</li>
+</ul>
+<p>Welds that already have a girth weld mark are left out. With a distance (the odometer table of the Tool motion data) the spacing of the welds is checked as well: a bump less than 8 m from a stronger one is scored low ("probably not a separate weld", typical of a tool that sticks and shoots), and where two welds are 17 m or more apart a weaker bump near the places where the missing pipes would end is offered as a guess.</p>
 <p><p><img src="img/05_bend_suggestions.png" width="900"><br><i>Bend suggestions</i></p></p>
-<p>Double-click a row to see it on the chart, choose the type in <strong>Accept as</strong>, then <strong>Accept</strong>, <strong>Accept all</strong> or <strong>Reject</strong>.</p>
+<p>The list shows the counters, the data log, the <strong>Distance m</strong> (when the run has a distance), the <strong>Score %</strong> and why the place was suggested. Suggestions that score under 40 % are hidden until you tick <strong>Also show the weak ones</strong>; <strong>Accept all shown</strong> marks only what the list shows. Double-click a row to see it on the chart, choose the type in <strong>Accept as</strong>, then <strong>Accept</strong> or <strong>Reject</strong>. The reason is kept in the mark's comment.</p>
 <p><p><img src="img/06_weld_suggestions.png" width="900"><br><i>Weld suggestions</i></p></p>
+<p>On the 26 in test run the weld finder agrees with the 243 welds that were marked there by hand and by analysis: 96 % of what it suggests is one of them, and it finds 98 % of them. The bend finder finds 7 of the 9 turns that the IMU shows along the odometer when it works on one data log at a time, and all 9 when the Tool motion data is built.</p>
 <h2>7. Distance and the pipe book</h2>
 <h3>7.1 Load the pipe book</h3>
 <p><strong>File &gt; Load pipe book CSV…</strong> accepts:</p>
@@ -389,7 +396,7 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 </tr>
 <tr>
 <td><code>_RUN_REPORT.pdf</code></td>
-<td>run summary, IMU overview chart, features and bends, stitch statistics per file</td>
+<td>run summary, IMU overview chart, the turns the IMU found along the odometer (when the Tool motion data is built), features and bends with their distance, stitch statistics per file</td>
 </tr>
 <tr>
 <td><code>EXPORT_INFO.json</code></td>
@@ -538,8 +545,8 @@ VDT_ILI_Studio_CLI.exe --cli export &quot;E:\Run\EGP26_RUN&quot; --out &quot;E:\
 <td>undo last mark change</td>
 </tr>
 <tr>
-<td>Ctrl+B / Ctrl+W</td>
-<td>suggest bends / welds</td>
+<td>Ctrl+B / Ctrl+W / Ctrl+Shift+W</td>
+<td>suggest bends / welds (this data log) / welds (whole run)</td>
 </tr>
 <tr>
 <td>Ctrl+D</td>
