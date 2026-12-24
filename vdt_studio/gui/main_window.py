@@ -177,6 +177,11 @@ class MainWindow(QMainWindow):
         self._dock_state = (True, True)
         self.viewer.status.connect(lambda t: self.statusBar().showMessage(t))
         self.viewer.marks_changed.connect(self.marks_changed)
+        # the 2D bend view remembers its two choices between sessions
+        self.viewer.ring.chk.setChecked(self.settings.value("bend_ring/up_closed", True, type=bool))
+        self.viewer.btn_ring.setChecked(self.settings.value("bend_ring/shown", True, type=bool))
+        self.viewer.ring.chk.toggled.connect(lambda on: self.settings.setValue("bend_ring/up_closed", bool(on)))
+        self.viewer.btn_ring.toggled.connect(lambda on: self.settings.setValue("bend_ring/shown", bool(on)))
         # docks
         self.d_disp = QDockWidget("Display", self)
         self.d_disp.setWidget(self.viewer.display_panel())
