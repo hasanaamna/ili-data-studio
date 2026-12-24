@@ -127,6 +127,98 @@ def test_repair_and_amplify():
     assert A.shape == (5000, 2)
 
 
+def _repair_as_it_was(S, unused, closed=True, block=sensors.BLOCK):
+    """The repair before it was tuned (baselines of every sensor up front, a copy in C order): the numbers must stay the same."""
+    S = np.asarray(S, float)
+    n, ns = S.shape
+    unused = np.asarray(unused, bool)
+    code = sensors.classify(S, unused, block)
+    good = code == 0
+    R = S.copy()
+    base = np.full(ns, np.nan)
+    for k in range(ns):
+        rows = np.repeat(good[k], block)[:n]
+        if rows.any():
+            base[k] = sensors.fast_nanmedian(S[rows, k])
+    events = []
+    for b in range(code.shape[1]):
+        sl = slice(b * block, min(n, (b + 1) * block))
+        for k in range(ns):
+            if code[k, b] == 0:
+                continue
+            src = next((j for j in sensors.ring_neighbours(k, ns, closed) if good[j, b]), None)
+            if src is None:
+                continue
+            v = S[sl, src]
+            if code[k, b] != 6 and not np.isnan(base[k]) and not np.isnan(base[src]):
+                v = v - base[src] + base[k]
+            R[sl, k] = v
+            events.append((k, b, src, sensors.REASON.get(int(code[k, b]), "?")))
+    return R, code, events
+
+
+@pytest.mark.parametrize("order", ["F", "C"])
+@pytest.mark.parametrize("closed", [True, False])
+def test_repair_gives_the_same_numbers_as_before_and_keeps_the_memory_layout(order, closed):
+    rng = np.random.default_rng(3)
+    n, ns, block = 9000, 12, 1000
+    S = rng.normal(2000, 30, (n, ns)).round()
+    S[:, 2] = 0                                   # dead from the start
+    S[:, 5] = 777.0                               # flat
+    S[3000:6000, 7] = np.nan                      # missing for a while
+    S[:, 9] = 4095.0                              # saturated
+    S[4000:5000, 3] = 0                           # dead for one block
+    S[:, 0] = np.nan                              # all missing, and the first sensor (a neighbour across the ring)
+    unused = [False] * ns
+    unused[10] = True
+    S = np.asarray(S, order=order)
+    R, code, ev = sensors.repair(S, unused, closed=closed, block=block)
+    R0, code0, ev0 = _repair_as_it_was(S, unused, closed=closed, block=block)
+    assert np.array_equal(R, R0, equal_nan=True) and np.array_equal(code, code0) and ev == ev0
+    assert len(ev) >= 8                             # the cases above were really repaired
+    assert R.flags["F_CONTIGUOUS" if order == "F" else "C_CONTIGUOUS"]
+    assert not np.shares_memory(R, S)               # still a copy: the loaded frame is never changed
+
+
+def test_the_viewer_keeps_the_medians_and_noise_while_the_numbers_drawn_stay_the_same(run26, tmp_path, monkeypatch):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from vdt_studio.gui import main_window as mw
+    from vdt_studio.gui.viewer import Viewer
+    ini = str(tmp_path / "settings.ini")
+    monkeypatch.setattr(mw, "QSettings", lambda *a: QSettings(ini, QSettings.IniFormat))
+    w = mw.MainWindow(open_path=run26.dir)
+    v = w.viewer
+    calls = []
+    real = Viewer._typical_noise
+    monkeypatch.setattr(Viewer, "_typical_noise", staticmethod(lambda S: (calls.append(1), real(S))[1]))
+    v.chk_auto.setChecked(True)
+    v._stat_cache = None                             # as if nothing had been worked out yet
+    v.redraw()
+    first, scale = v._stat_cache, v.sp_scale.value()
+    n0 = len(calls)
+    assert n0 >= 1 and first["med"] is not None and first["sw"] is not None
+    v.sp_width.setValue(2.5)                         # a change that leaves the numbers alone
+    v.redraw()
+    v.chk_dots.setChecked(True)
+    v.chk_dots.setChecked(False)
+    assert v._stat_cache is first and len(calls) == n0 and v.sp_scale.value() == scale
+    y1 = v.curves[3].yData.copy()
+    v.chk_repair.setChecked(False)                   # the numbers drawn change: worked out again
+    assert v._stat_cache is not first and len(calls) == n0 + 1
+    v.chk_repair.setChecked(True)
+    assert len(calls) == n0 + 2 and np.array_equal(v.curves[3].yData, y1)
+    again = v._stat_cache
+    v.show_file([f["n"] for f in run26.files][1])    # other data: worked out again
+    assert v._stat_cache is not again and len(calls) == n0 + 3
+    S = v._sensor_matrix()
+    med = np.median(S, axis=0)
+    k = 4                                            # the drawn line is k + (value - median) / scale, as it always was
+    assert np.allclose(v.curves[k].yData, k + (S[:, k] - med[k]) / v.sp_scale.value())
+    w.close()
+
+
 def test_bend_suggestion_and_clock():
     n = 20000
     yaw = np.where(np.arange(n) < 8000, 0, np.where(np.arange(n) > 11000, 25, (np.arange(n) - 8000) / 3000 * 25))

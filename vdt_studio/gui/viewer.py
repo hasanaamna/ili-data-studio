@@ -105,6 +105,7 @@ class Viewer(QWidget):
         self.split.setSizes([10000, 10])               # the panel starts at its own minimum width; drag the handle to widen it
         lay.addWidget(self.split, 1)
         self._dist_cache = None                         # (frame, distance settings, arrays) of _dist_arrays()
+        self._stat_cache = None                         # medians and typical noise of the drawn frame, see _stats()
         self._ring_model, self._ring_pending, self._ring_token = None, False, 0
         self._ring_done.connect(self._ring_finish)
         self.ax_bottom = CounterAxis(orientation="bottom")
@@ -326,6 +327,36 @@ class Viewer(QWidget):
         self.lbl_health.setText(txt)
         return S
 
+    @staticmethod
+    def _typical_noise(S):
+        """Typical noise of the sensor lines (75th percentile of their robust spread over the shown part): 8 x it = one line."""
+        with np.errstate(all="ignore"):
+            step = max(1, len(S) // 40000)
+            sub = S[::step]
+            blk = max(50, len(sub) // 16)
+            mads = []
+            for b in range(0, len(sub), blk):
+                xb = sub[b:b + blk]
+                if len(xb) > 10:
+                    mads.append(sproc.fast_nanmedian(np.abs(xb - sproc.fast_nanmedian(xb, axis=0)), axis=0) * 1.4826)
+            mad = np.concatenate(mads) if mads else np.array([1.0])
+            mad = mad[np.isfinite(mad) & (mad > 0)]
+            return float(np.percentile(mad, 75)) if len(mad) else 1.0
+
+    def _stats(self):
+        """{"med": median of every sensor line, "sw": typical noise} of the drawn matrix, each None until worked out.
+
+        Both depend only on the shown frame and on what is done to the numbers before they are drawn (repair, amplify), so they
+        are kept while only the line width, the dots, the Y scale or the marks change: those redraws skip two passes over the
+        whole frame (about 110 ms for a data log)."""
+        p = self.run.profile
+        key = (self.chk_repair.isChecked(), p.ring_closed, tuple(sorted(p.not_used)), self.cmb_signal.currentText(),
+               self.sp_gain.value(), self.sp_window.value(), self.overview_mode)
+        c = self._stat_cache
+        if c is None or c["df"] is not self.df or c["key"] != key:
+            c = self._stat_cache = {"df": self.df, "key": key, "med": None, "sw": None}
+        return c
+
     def redraw(self, *_, reset=False):
         if self.df is None or self.run is None:
             return
@@ -335,28 +366,23 @@ class Viewer(QWidget):
         if self.cmb_signal.currentText() == "Amplified" and S.shape[1]:
             win = self.sp_window.value() // (self.run.profile.run_opts.get("overview_step", 40) if self.overview_mode else 1)
             S = sproc.amplify(S, self.sp_gain.value(), max(5, win))
+        stats = self._stats()
         if self.chk_auto.isChecked() and S.shape[1]:
-            with np.errstate(all="ignore"):
-                step = max(1, len(S) // 40000)
-                sub = S[::step]
-                blk = max(50, len(sub) // 16)
-                mads = []
-                for b in range(0, len(sub), blk):
-                    xb = sub[b:b + blk]
-                    if len(xb) > 10:
-                        mads.append(sproc.fast_nanmedian(np.abs(xb - sproc.fast_nanmedian(xb, axis=0)), axis=0) * 1.4826)
-                mad = np.concatenate(mads) if mads else np.array([1.0])
-                mad = mad[np.isfinite(mad) & (mad > 0)]
-                sw = float(np.percentile(mad, 75)) if len(mad) else 1.0
+            if stats["sw"] is None:
+                stats["sw"] = self._typical_noise(S)
             self.sp_scale.blockSignals(True)
-            self.sp_scale.setValue(max(1.0, round(sw * 8, 1)))
+            self.sp_scale.setValue(max(1.0, round(stats["sw"] * 8, 1)))
             self.sp_scale.blockSignals(False)
         scale = self.sp_scale.value()
-        with np.errstate(all="ignore"):
-            med = sproc.fast_nanmedian(S, axis=0) if S.shape[1] else []
+        if stats["med"] is None:
+            with np.errstate(all="ignore"):
+                stats["med"] = sproc.fast_nanmedian(S, axis=0) if S.shape[1] else []
+        med = stats["med"]
         w = self.sp_width.value()
         for k, c in enumerate(self.curves):
-            y = k + (S[:, k] - med[k]) / scale
+            y = S[:, k] - med[k]                      # = k + (S - median) / scale, in place instead of three new arrays
+            y /= scale
+            y += k
             pen = c.opts["pen"]
             pen.setWidthF(w)
             c.setPen(pen)
