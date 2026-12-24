@@ -121,6 +121,7 @@ def test_the_panel_follows_the_pointer_and_lists_places():
     r.show_metres(600.0)
     assert not r.last["half"] and "IMU: no turn found" in r.lbl.text()
     assert r.cmb_imu.count() == 2 and "half and half at 1" in r.cmb_imu.itemText(0)            # the jolt is not listed as a bend
+    assert r.cmb_imu.itemText(0).startswith("IMU bends (1)") and r.cmb_lean.itemText(0).startswith("Strongest lean")
     assert r.cmb_lean.count() >= 2
     got = []
     r.jump.connect(got.append)
