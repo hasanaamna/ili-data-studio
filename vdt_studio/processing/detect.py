@@ -85,11 +85,25 @@ def bend_candidates(counter, yaw, pitch, k=5.0, lag=1500, smooth=500, min_len=30
 
 
 def _movavg(x, w):
-    """Centred moving average of every column (w rows; the ends are padded with the nearest value)."""
-    c = np.cumsum(np.vstack([np.zeros((1, x.shape[1])), x]), axis=0)
-    out = (c[w:] - c[:-w]) / w
+    """Centred moving average of every column (w rows; the ends are padded with the nearest value).
+
+    The sums are the running sums of the column minus the running sum w rows earlier, divided by w - the same numbers as with a
+    zero row put in front of the data, but written straight into the result instead of through three copies of the data."""
+    n, a = x.shape
+    if n < w:                                                  # less data than one window: the plain way
+        c = np.cumsum(np.vstack([np.zeros((1, a)), x]), axis=0)
+        out = (c[w:] - c[:-w]) / w
+        return np.vstack([np.repeat(out[:1], w // 2, 0), out, np.repeat(out[-1:], n - out.shape[0] - w // 2, 0)])
+    cs = np.cumsum(x, axis=0)
     pad = w // 2
-    return np.vstack([np.repeat(out[:1], pad, 0), out, np.repeat(out[-1:], x.shape[0] - out.shape[0] - pad, 0)])
+    m = n - w + 1                                              # rows that have a whole window
+    res = np.empty((n, a))
+    res[pad] = cs[w - 1]
+    np.subtract(cs[w:], cs[:-w], out=res[pad + 1:pad + m])
+    res[pad:pad + m] /= w
+    res[:pad] = res[pad]
+    res[pad + m:] = res[pad + m - 1]
+    return res
 
 
 def weld_scan(S, rate=1500.0, move_range=100.0):
@@ -101,7 +115,8 @@ def weld_scan(S, rate=1500.0, move_range=100.0):
     Returns (ratio per row, moving per row, z per arm and row).  Rows where the arms do not move (the tool stands) are
     never counted."""
     S = np.asarray(S, float)
-    S = np.where(np.isnan(S), np.nanmedian(S, axis=0), S)
+    if np.isnan(S).any():                                              # a missing value takes the median of its arm
+        S = np.where(np.isnan(S), np.nanmedian(S, axis=0), S)
     N = len(S)
     blk = max(10, int(round(0.1 * rate)))
     nb = N // blk
@@ -112,12 +127,18 @@ def weld_scan(S, rate=1500.0, move_range=100.0):
         moving[: nb * blk] = np.repeat(rng > move_range, blk)
         moving[nb * blk:] = moving[nb * blk - 1]
     win = int(round(0.2 * rate)) | 1
-    hp = S - _movavg(S, win)
+    hp = _movavg(S, win)
+    np.subtract(S, hp, out=hp)                                         # the high-passed arms, in the array of the average
     if moving.sum() < 10:
         return np.zeros(N), moving, np.zeros_like(hp, dtype=np.float32)
-    mad = np.median(np.abs(hp[moving] - np.median(hp[moving], 0)), 0) * 1.4826
+    hm = hp[moving]
+    mad = np.median(np.abs(hm - np.median(hm, 0)), 0) * 1.4826
+    del hm
     mad[mad < 1e-6] = 1e-6
-    z = (np.abs(hp) / mad).astype(np.float32)
+    np.abs(hp, out=hp)
+    hp /= mad
+    z = hp.astype(np.float32)
+    del hp
     k = max(3, int(round(0.01 * rate)))
     score = np.convolve(np.median(z, axis=1), np.ones(k) / k, mode="same")
     bg = float(np.median(score[moving]))

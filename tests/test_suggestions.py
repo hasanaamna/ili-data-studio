@@ -118,3 +118,80 @@ def test_the_turn_finder_ignores_a_busy_log_but_not_a_real_bend():
     assert len(c) == 1 and 18000 < c[0].mid < 25000 and "HORIZONTAL" in c[0].info
     wobble = np.sin(np.arange(n) / 4000.0) * 3.0                               # constant gentle wobbling: the usual level
     assert detect.bend_candidates(np.arange(n), wobble, np.zeros(n)) == []
+
+
+def _fake_run(nlogs=6):
+    import pandas as pd
+    cols = [f"A{i}" for i in range(30)]
+    frames = {}
+    for k in range(nlogs):
+        counter, S, m = _data(welds=[(20 + 7 * k, 3000), (70, 3000)], secs=100, seed=k)
+        df = pd.DataFrame(S, columns=cols)
+        df.insert(0, "COUNTER", counter + k * 1_000_000)
+        frames[k + 1] = df
+    loads = []
+
+    def load_file(n, columns=None, cache=True):
+        loads.append(cache)
+        return frames[n]
+    run = SimpleNamespace(profile=SimpleNamespace(raw={"sample_rate_hz": RATE}, not_used=[]), sensor_columns=cols,
+                          files=[{"n": n} for n in frames], load_file=load_file)
+    return run, loads
+
+
+def _metres(df):
+    return (df["COUNTER"].to_numpy() - df["COUNTER"].iloc[0]) / RATE * MPS
+
+
+def test_the_whole_run_search_gives_the_same_list_in_the_same_order_whatever_the_number_of_workers():
+    import threading
+    run, loads = _fake_run()
+    key = lambda c: [(x.kind, x.start, x.end, x.score, x.info) for x in c]
+    one = weldrun.suggest_run(run, _metres, workers=1)
+    assert len(one) >= 10 and key(one) == sorted(key(one), key=lambda t: t[1])           # welds found, in the order of the run
+    calls = []
+    many = weldrun.suggest_run(run, _metres, workers=3, progress=lambda d, t, m: calls.append((threading.get_ident(), d, t, m)))
+    assert key(many) == key(one)
+    assert {c[0] for c in calls} == {threading.get_ident()}                                # progress comes from the calling thread
+    assert [c[1] for c in calls] == list(range(len(run.files) + 1)) and calls[-1][3] == "done"
+    assert loads and not any(loads)                                                        # no frame is kept by the job
+
+
+def test_the_whole_run_search_stops_when_cancelled_and_returns_nothing():
+    import threading
+    run, _ = _fake_run(8)
+    stop = threading.Event()
+    seen = []
+
+    def metres(df):
+        seen.append(1)
+        if len(seen) == 3:
+            stop.set()
+        return _metres(df)
+    assert weldrun.suggest_run(run, metres, workers=3, cancel=stop) == []
+    assert len(seen) < 8 or stop.is_set()
+    stop2 = threading.Event()
+    stop2.set()
+    assert weldrun.suggest_run(run, _metres, workers=1, cancel=stop2) == []
+
+
+def _movavg_as_it_was(x, w):
+    c = np.cumsum(np.vstack([np.zeros((1, x.shape[1])), x]), axis=0)
+    out = (c[w:] - c[:-w]) / w
+    pad = w // 2
+    return np.vstack([np.repeat(out[:1], pad, 0), out, np.repeat(out[-1:], x.shape[0] - out.shape[0] - pad, 0)])
+
+
+def test_the_moving_average_and_the_weld_scan_give_the_same_numbers_as_before():
+    rng = np.random.default_rng(12)
+    for n, w in ((4000, 301), (4000, 3), (1000, 999), (1000, 1000), (50, 101)):                  # the last: less data than a window
+        x = np.asarray(rng.normal(5000, 40, (n, 9)).round(), order="F")
+        got, want = detect._movavg(x, w), _movavg_as_it_was(x, w)
+        assert got.shape == want.shape and np.array_equal(got, want), (n, w)
+    counter, S, _ = _data(welds=[(30, 3000), (70, 3000)], secs=100)
+    S[::97, 4] = np.nan                                                                           # a few missing values
+    ratio, moving, z = detect.weld_scan(S)
+    filled = np.where(np.isnan(S), np.nanmedian(S, axis=0), S)                                    # as before: fill, then scan
+    ratio2, moving2, z2 = detect.weld_scan(filled)
+    assert np.array_equal(ratio, ratio2) and np.array_equal(moving, moving2) and np.array_equal(z, z2)
+    assert not np.isnan(S).all() and len(detect.weld_candidates(counter, S, rate=RATE)) == 2
