@@ -7,7 +7,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from vdt_studio.processing.bendfield import BendField, CLOSED, OPEN, STOP
+from vdt_studio.processing.bendfield import BendField, CLOSED, OPEN, STOP, Z
 
 RING = [f"F{a}H{h}" for a in range(1, 13) for h in range(1, 5)]
 NOT_USED = {f"F{a}H{h}" for a in (4, 8, 12) for h in range(1, 5)} | {f"F{a}H{h}" for a in (3, 7, 11) for h in (3, 4)}
@@ -52,6 +52,28 @@ def test_a_half_and_half_bend_is_seen_and_ordinary_pipe_is_quiet():
     m, c, o, half = f.best_near(398, span=10)
     assert 400 <= m <= 412 and half and c >= 12 and o >= 12
     assert any(400 <= pm <= 412 for pm, _ in f.lean_places(3))
+
+
+def test_best_near_prefers_a_bin_that_is_half_and_half():
+    f = _field()
+    nc = np.zeros(f.nb, int)
+    no = np.zeros(f.nb, int)
+    nc[498], no[498] = 4, 7                  # more sensors moved here, but 4 of 11 is below 40 %: not half and half
+    nc[502], no[502] = 4, 4
+    f._cache[(True, Z)] = (nc, no)
+    m, c, o, half = f.best_near(500.5, span=6)
+    assert half and (c, o) == (4, 4) and abs(m - f.metres_of_bin(502)) < 1e-9
+    nc[502] = 0                              # nothing half and half left: the bin with the most movers is named, as "not half"
+    m, c, o, half = f.best_near(500.5, span=6)
+    assert not half and (c, o) == (4, 7)
+
+
+def test_ordinary_noise_does_not_colour_the_ring():
+    f = _field(seed=3)
+    nc, no = f.counts()
+    ordinary = f.valid & (np.abs(np.arange(f.nb) - 406) > 30)
+    assert (nc + no)[ordinary].mean() < 0.12 * len(USED)            # at 1.5 x scatter about 1 sensor in 15 by chance
+    assert not (f.is_half(nc, no) & ordinary).any()
 
 
 def test_the_direction_of_the_counts_can_be_flipped():
