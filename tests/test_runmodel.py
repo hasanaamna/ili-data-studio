@@ -194,6 +194,26 @@ def test_model_from_the_motion_build_and_the_odometer_table_as_distance(built):
     assert DistanceModel(run).method == "table"
 
 
+def test_the_model_is_read_once_and_again_only_when_the_motion_data_changes(built):
+    import threading
+    run, wheels = built
+    builder.build(run.dir, wheel_dir=wheels)
+    a = RunModel.from_motion(run)
+    assert RunModel.from_motion(run) is a                              # the Run map, the bend view, the viewer and the report share it
+    assert RunModel.from_motion(run, cache=False) is not a             # a fresh read when asked for
+    got = []
+    ts = [threading.Thread(target=lambda: got.append(RunModel.from_motion(run))) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(got) == 4 and all(g is a for g in got)                  # askers at the same time get the same one
+    f = sorted(os.listdir(builder.data_dir(run.dir)))[0]
+    p = os.path.join(builder.data_dir(run.dir), f)
+    st = os.stat(p)
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))   # the motion data was written again
+    b = RunModel.from_motion(run)
+    assert b is not a and np.array_equal(b.counter, a.counter) and np.array_equal(b.metres, a.metres)
+
+
 # ------------------------------------------------------------------------------------------------ the Run map tab
 def test_the_run_map_tab_draws_and_answers_the_mouse(built, tmp_path):
     """Smoke test: the tab draws the whole run, fills its lists, centres, and reports where a place is."""

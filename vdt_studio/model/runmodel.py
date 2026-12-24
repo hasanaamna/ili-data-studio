@@ -9,12 +9,33 @@ from __future__ import annotations
 import glob
 import json
 import os
+import threading
 from functools import cached_property
 
 import numpy as np
 
 from ..motion import builder
 from . import events as ev
+
+
+_read_lock = threading.Lock()
+_last = {"key": None, "model": None}
+
+
+def _signature(run):
+    """What the model is read from: the motion files (name, size, time), the logs of the run and its sample rate."""
+    d = builder.data_dir(run.dir)
+    paths = sorted(glob.glob(os.path.join(d, "logs_*.json")))
+    paths += [os.path.join(d, "meta.json"), os.path.join(d, "overview.json"), builder.odo_path(run.dir)]
+    files = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            files.append((p, st.st_size, st.st_mtime_ns))
+        except OSError:
+            files.append((p, None, None))
+    return (os.path.abspath(run.dir), tuple(files), tuple((f["n"], f["offset"]) for f in run.files),
+            float(run.profile.raw.get("sample_rate_hz") or 1500))
 
 
 class NotBuilt(Exception):
@@ -38,7 +59,24 @@ class RunModel:
 
     # ------------------------------------------------------------------------------------------ building
     @classmethod
-    def from_motion(cls, run):
+    def from_motion(cls, run, cache=True):
+        """The model of a run, read from its Tool motion data.
+
+        The Run map, the 2D bend view, the data viewer and the PDF report all ask for it, and reading the 20 JSON files
+        (7 MB) takes 0.3 s, so the last model is kept and handed out again until the motion data or the logs of the run change.
+        Treat it as read-only.  A second asker while the first is still reading waits for it instead of reading it again."""
+        if not cache:
+            return cls._read_motion(run)
+        key = _signature(run)
+        with _read_lock:
+            if _last["key"] == key:
+                return _last["model"]
+            model = cls._read_motion(run)
+            _last["key"], _last["model"] = key, model
+            return model
+
+    @classmethod
+    def _read_motion(cls, run):
         meta = builder.read_meta(run.dir)
         odo = builder.load_odo(run.dir)
         if meta is None or odo is None:
