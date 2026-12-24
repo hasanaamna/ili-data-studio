@@ -245,6 +245,7 @@ class MainWindow(QMainWindow):
         act(t, "Distance calibration…", self.distance, "Ctrl+D")
         act(t, "Suggest bends (shown data)", self.suggest_bends, "Ctrl+B")
         act(t, "Suggest girth welds (this data log)", self.suggest_welds, "Ctrl+W")
+        act(t, "Suggest girth welds (whole run)", self.suggest_welds_run, "Ctrl+Shift+W")
         act(t, "Clock settings…", self.clock_settings)
         act(t, "Open log folder", self.open_logs)
         h = mb.addMenu("&Help")
@@ -380,8 +381,20 @@ class MainWindow(QMainWindow):
             return
         c = self.viewer.suggest_welds()
         if not c:
-            QMessageBox.information(self, "Welds", "No weld suggestions (open one data log, not the whole run)."); return
+            QMessageBox.information(self, "Welds", "No new weld suggestions in this data log (open one data log, not the whole "
+                                    "run; the welds that are already marked are left out)."); return
         dialogs.SuggestionsDialog(self.viewer, c, "GIRTH_WELD", self).show()
+
+    def suggest_welds_run(self):
+        if not self._need_run():
+            return
+        dlg = dialogs.WeldRunDialog(self.viewer, self)
+        if dlg.exec() != QDialog.Accepted or dlg.cands is None:
+            return
+        if not dlg.cands:
+            QMessageBox.information(self, "Welds", "No new weld suggestions: every strong bump of the run already has a girth weld mark.")
+            return
+        dialogs.SuggestionsDialog(self.viewer, dlg.cands, "GIRTH_WELD", self).show()
 
     def clock_settings(self):
         if not self._need_run():

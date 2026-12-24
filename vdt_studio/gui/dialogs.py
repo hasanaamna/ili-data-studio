@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Slot
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
@@ -558,28 +558,42 @@ class DistanceDialog(QDialog):
 
 
 # ====================================================================== suggestions
+WEAK_BELOW = 40.0           # suggestions scoring under this are only shown when "show the weak ones" is ticked
+
+
 class SuggestionsDialog(QDialog):
-    """List of suggested bends / welds: Go to, Accept (makes a mark), Reject."""
+    """List of suggested bends / welds: Go to, Accept (makes a mark), Reject.
+
+    Weak suggestions (score under WEAK_BELOW: a bump close to a stronger one, a guess inside a long gap, a gentle turn) are
+    left out of the list and of "Accept all" until the box under the list is ticked."""
 
     def __init__(self, viewer, cands, kind, parent=None):
         super().__init__(parent)
         self.viewer, self.cands, self.kind = viewer, list(cands), kind
-        self.setWindowTitle(f"Suggested {kind.lower()}s ({len(self.cands)}) - confirm or reject")
-        self.resize(720, 460)
+        self._rows = []
+        self.resize(900, 480)
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("Nothing is marked until you press Accept. Double-click a row to see it on the chart."))
-        self.tbl = QTableWidget(0, 5)
-        self.tbl.setHorizontalHeaderLabels(["Start counter", "End counter", "Data log", "Score %", "Info"])
+        self.has_dist = any(viewer.metres_at_counter(c.mid) is not None for c in self.cands[:5])
+        heads = ["Start counter", "End counter", "Data log"] + (["Distance m"] if self.has_dist else []) + ["Score %", "Info"]
+        self.tbl = QTableWidget(0, len(heads))
+        self.tbl.setHorizontalHeaderLabels(heads)
         self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl.horizontalHeader().setStretchLastSection(True)
         lay.addWidget(self.tbl, 1)
+        self.chk_weak = QCheckBox(f"Also show the weak ones (score under {WEAK_BELOW:.0f}): probably not a real "
+                                  f"{kind.lower().replace('_', ' ')}")
+        self.chk_weak.setVisible(any(c.score < WEAK_BELOW for c in self.cands))
+        self.chk_weak.toggled.connect(self._fill)
+        lay.addWidget(self.chk_weak)
         self.cmb_type = QComboBox()
         from ..features.marks import FEATURE_TYPES
         self.cmb_type.addItems(FEATURE_TYPES)
         self.cmb_type.setCurrentText("BEND_FIELD" if kind == "BEND" else "GIRTH_WELD")
         rb = QHBoxLayout()
         rb.addWidget(QLabel("Accept as:")); rb.addWidget(self.cmb_type)
-        for txt, fn in (("Go to", self._goto), ("✓ Accept", self._accept), ("✓ Accept all", self._accept_all),
+        for txt, fn in (("Go to", self._goto), ("✓ Accept", self._accept), ("✓ Accept all shown", self._accept_all),
                         ("✕ Reject", self._reject)):
             b = QPushButton(txt); b.clicked.connect(fn); rb.addWidget(b)
         rb.addStretch(1)
@@ -588,17 +602,29 @@ class SuggestionsDialog(QDialog):
         self.tbl.cellDoubleClicked.connect(lambda *_: self._goto())
         self._fill()
 
-    def _fill(self):
+    def _shown(self):
+        return [c for c in self.cands if self.chk_weak.isChecked() or c.score >= WEAK_BELOW]
+
+    def _fill(self, *_):
+        self._rows = self._shown()
         self.tbl.setRowCount(0)
-        for c in self.cands:
+        for c in self._rows:
             i = self.tbl.rowCount(); self.tbl.insertRow(i)
-            n, _ = self.viewer.run.locate(c.start)
-            for j, v in enumerate([f"{c.start:,}", f"{c.end:,}", str(n), f"{c.score:.0f}", c.info]):
+            n, _ = self.viewer.run.locate(c.mid)
+            vals = [f"{c.start:,}", f"{c.end:,}", str(n)]
+            if self.has_dist:
+                d = self.viewer.metres_at_counter(c.mid)
+                vals.append("" if d is None else f"{d:,.1f}")
+            vals += [f"{c.score:.0f}", c.info]
+            for j, v in enumerate(vals):
                 self.tbl.setItem(i, j, QTableWidgetItem(v))
+        hidden = len(self.cands) - len(self._rows)
+        self.setWindowTitle(f"Suggested {self.kind.lower().replace('_', ' ')}s ({len(self._rows)}"
+                            + (f", {hidden} weak ones hidden" if hidden else "") + ") - confirm or reject")
 
     def _sel(self):
         r = self.tbl.currentRow()
-        return (r, self.cands[r]) if 0 <= r < len(self.cands) else (None, None)
+        return (r, self._rows[r]) if 0 <= r < len(self._rows) else (None, None)
 
     def _goto(self):
         r, c = self._sel()
@@ -609,25 +635,79 @@ class SuggestionsDialog(QDialog):
         r, c = self._sel()
         if c:
             self._mark(c)
-            del self.cands[r]
+            self.cands.remove(c)
             self._fill()
 
     def _accept_all(self):
-        for c in self.cands:
+        for c in list(self._rows):
             self._mark(c)
-        self.cands = []
+            self.cands.remove(c)
         self._fill()
 
     def _mark(self, c):
         t = self.cmb_type.currentText()
         from ..features.marks import SPAN_TYPES
+        note = f"suggested {c.score:.0f}%: {c.info}" if c.info else f"suggested {c.score:.0f}%"
         if t in SPAN_TYPES and c.end > c.start:
-            self.viewer.add_mark(t, c.start, c.end, comment=f"suggested {c.score:.0f}%", source="suggested")
+            self.viewer.add_mark(t, c.start, c.end, comment=note, source="suggested")
         else:
-            self.viewer.add_mark(t, c.mid, None, comment=f"suggested {c.score:.0f}%", source="suggested")
+            self.viewer.add_mark(t, c.mid, None, comment=note, source="suggested")
 
     def _reject(self):
         r, c = self._sel()
         if c:
-            del self.cands[r]
+            self.cands.remove(c)
             self._fill()
+
+
+class WeldRunDialog(QDialog):
+    """Looks for girth welds in every data log of the run (about 20 s) and keeps the list in `.cands`.
+
+    The search runs on a helper thread; Cancel waits for it to stop, so nothing else touches the run meanwhile."""
+
+    def __init__(self, viewer, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Suggest girth welds - whole run")
+        self.setModal(True)
+        self.resize(460, 140)
+        self.cands = None
+        self.job = Job(viewer.suggest_welds_run)
+        lay = QVBoxLayout(self)
+        self.lbl = QLabel("Looking for welds in every data log…")
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        self.btn = QPushButton("Cancel")
+        self.btn.clicked.connect(self._cancel)
+        lay.addWidget(self.lbl); lay.addWidget(self.bar); lay.addWidget(self.btn)
+        self.job.progress.connect(self._on_progress)
+        self.job.finished.connect(self._on_done)
+        self.job.failed.connect(self._on_failed)
+        start_job(self, self.job)
+
+    @Slot(int, int, str)
+    def _on_progress(self, done, total, msg):
+        self.bar.setRange(0, max(1, total))
+        self.bar.setValue(done)
+        if not self.job.cancel.is_set():
+            self.lbl.setText(f"Looking at {msg} ({done} of {total})")
+
+    @Slot(object)
+    def _on_done(self, res):
+        self.cands = None if self.job.cancel.is_set() else list(res)
+        self.accept() if self.cands is not None else self.reject()
+
+    @Slot(str)
+    def _on_failed(self, text):
+        QMessageBox.critical(self, "Suggest girth welds", text[:800])
+        self.reject()
+
+    def _cancel(self):
+        self.job.cancel.set()
+        self.btn.setEnabled(False)
+        self.lbl.setText("Cancelling…")
+
+    def reject(self):
+        if self.job.cancel.is_set() or self.cands is not None or not self.btn.isEnabled():
+            super().reject()
+        else:
+            self._cancel()                    # Esc / the close button: stop the search first, close when it has stopped

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout
 
 from ..features.marks import SPAN_TYPES, Mark
 from ..motion import builder as motion_builder
-from ..processing import detect, sensors as sproc
+from ..processing import detect, sensors as sproc, weldrun
 from .bendring import BendRing, safe_build
 
 log = logging.getLogger("vdt.viewer")
@@ -725,18 +725,78 @@ class Viewer(QWidget):
         self.status.emit(txt)
 
     # ------------------------------------------------------------------ suggestions
-    def suggest_bends(self, k=3.0):
-        p = self.run.profile.imu
-        if not (p.get("yaw") and p.get("pitch")) or self.df is None:
+    # ------------------------------------------------------------------------------------------ suggestions
+    def _metres_df(self, df):
+        """Distance (m) of every row of a frame that has COUNTER (and the columns the distance method needs), or None.
+
+        The distance model of the run decides (odometer table, odometer column or anchors); without one, the Tool motion
+        odometer is used when it was built."""
+        d = self.dist
+        if d is not None and d.available:
+            return np.asarray(d.distance_m(df), float)
+        if self.odo is not None:
+            return np.asarray(self.odo.at(df["COUNTER"].to_numpy(float)), float)
+        return None
+
+    def _distance_columns(self):
+        d = self.dist
+        return list(d.needed_columns()) if d is not None and d.available and d.method == "odometer" else []
+
+    def metres_at_counter(self, counter):
+        """Distance (m) of one COUNTER, or None when the run has no distance."""
+        d = self.dist
+        if d is not None and d.available:
+            v = float(d.at_counter(counter))
+        elif self.odo is not None:
+            v = float(self.odo.at(counter))
+        else:
+            return None
+        return None if v != v else v
+
+    def _imu_events(self):
+        """(turns found along the odometer, counter_at(metres)) or None when the Tool motion data has not been built."""
+        m = self._ring_model
+        if m is not None and m.events is not None:
+            return m.events, m.field.counter_at
+        try:
+            from ..model.runmodel import RunModel
+            rm = RunModel.from_motion(self.run)
+            return list(rm.bends), rm.counter_at
+        except Exception as e:
+            log.info("no IMU turns along the odometer (%s): bends are suggested log by log", e)
+            return None
+
+    def suggest_bends(self, k=5.0):
+        """Bend suggestions for the shown data.  With the Tool motion data built they are the turns found along the odometer
+        (bend, possible bend, gentle turn); without it, the turn rate of the shown data log against its own usual level."""
+        if self.df is None or self.run is None:
             return []
         x = self.df["COUNTER"].to_numpy()
+        found = self._imu_events()
+        if found is not None:
+            events, counter_at = found
+            lo, hi = int(x.min()), int(x.max())
+            return [c for c in detect.bend_candidates_from_events(events, counter_at) if lo <= c.mid <= hi]
+        p = self.run.profile.imu
+        if not (p.get("yaw") and p.get("pitch")):
+            return []
         step = self.run.profile.run_opts.get("overview_step", 40) if self.overview_mode else 1
         return detect.bend_candidates(x, self.df[p["yaw"]].to_numpy(float), self.df[p["pitch"]].to_numpy(float),
                                       k=k, lag=max(5, 1500 // step), smooth=max(3, 500 // step),
                                       min_len=max(3, 300 // step))
 
     def suggest_welds(self):
+        """Girth weld suggestions for the shown data log: the places where nearly every working arm kicks together while the
+        tool moves, with the spacing checked on the odometer when there is one.  Welds that are already marked are left out."""
         if self.df is None or self.overview_mode:
             return []
-        S = self._sensor_matrix()
-        return detect.weld_candidates(self.df["COUNTER"].to_numpy(), S)
+        names = weldrun.working_sensors(self.run)
+        x = self.df["COUNTER"].to_numpy()
+        rate = float(self.run.profile.raw.get("sample_rate_hz") or 1500)
+        c = detect.weld_candidates(x, self.df[names].to_numpy(np.float64), metres=self._metres_df(self.df), rate=rate)
+        return weldrun.without_marked(c, self.store.marks if self.store is not None else (), tol=int(round(rate)))
+
+    def suggest_welds_run(self, progress=None, cancel=None):
+        """The same for every data log of the run (runs on a helper thread: it only reads the run and the odometer table)."""
+        return weldrun.suggest_run(self.run, self._metres_df, self._distance_columns(),
+                                   self.store.marks if self.store is not None else (), progress, cancel)
