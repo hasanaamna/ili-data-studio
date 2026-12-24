@@ -142,3 +142,51 @@ def test_the_panel_says_why_it_cannot_be_built():
     with pytest.raises(RingUnavailable) as e:
         build_model(run, None, None)
     assert "distance" in str(e.value)
+
+
+def test_safe_build_never_raises():
+    from vdt_studio.gui.bendring import safe_build
+    import pandas as pd
+    prof = SimpleNamespace(sensors=RING, not_used=NOT_USED, raw={}, run_opts={})
+    run = SimpleNamespace(profile=prof, columns=RING, overview=lambda cols: pd.DataFrame({"COUNTER": [0, 1]}))
+    model, text = safe_build(run, None, None)
+    assert model is None and "distance" in text
+    model, text = safe_build(SimpleNamespace(profile=None), None, None)       # something unexpected: a sentence, not a crash
+    assert model is None and "could not be prepared" in text
+
+
+def _pump(until, seconds=8.0):
+    import time
+    from PySide6.QtCore import QCoreApplication
+    end = time.time() + seconds
+    while time.time() < end and not until():
+        QCoreApplication.processEvents()
+        time.sleep(0.01)
+
+
+def test_the_model_is_built_on_a_helper_thread_and_a_late_one_is_dropped(tmp_path, monkeypatch):
+    import threading
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from vdt_studio.gui import viewer as vmod
+    (tmp_path / "overview.parquet").write_bytes(b"")                  # only its presence is checked here
+    model = _model(_field())
+    seen = {}
+
+    def fake(run, odo, dist):
+        seen["thread"] = threading.current_thread().name
+        return model, ""
+    monkeypatch.setattr(vmod, "safe_build", fake)
+    v = vmod.Viewer()
+    v.run = SimpleNamespace(dir=str(tmp_path))
+    v._ring_prepare()
+    _pump(lambda: v._ring_model is not None)
+    assert v._ring_model is model and v.ring.model is model
+    assert seen["thread"] == "bend-ring-model"                       # not the window's own thread
+    v._ring_finish(v._ring_token - 1, None, "an older build")         # arrives late: ignored
+    assert v._ring_model is model
+    v._ring_reset()                                                  # a new state: the old model is gone ...
+    assert v._ring_model is None
+    v._ring_finish(v._ring_token - 1, model, "")                      # ... and a build started before it is dropped
+    assert v._ring_model is None
+    v.run = None                                                     # the delayed prepare of the reset does nothing
