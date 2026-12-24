@@ -18,9 +18,21 @@ MISSING_FRAC = 0.8
 REASON = {0: "OK", 1: "MISSING", 2: "ZERO", 3: "FLAT", 4: "SATURATED", 6: "NOT USED"}
 
 
+BIG = 2_000_000                # elements: from here the column medians are taken a few columns at a time
+
+
 def fast_nanmedian(a, axis=None):
-    """np.nanmedian, but uses np.median (much faster, same result) when there are no NaNs."""
+    """np.nanmedian, but uses np.median (much faster, same result) when there are no NaNs.
+
+    The median of every column of a big frame (the whole run view: 350,000 rows x 48 sensors) is taken a few columns at a time:
+    numpy sorts a copy of what it is given, and a copy of the whole frame is 133 MB.  Each column gets the same number as
+    before."""
     a = np.asarray(a, float)
+    if axis == 0 and a.ndim == 2 and a.size > BIG and a.shape[1] > 6:
+        out = np.empty(a.shape[1])
+        for j in range(0, a.shape[1], 6):
+            out[j:j + 6] = fast_nanmedian(a[:, j:j + 6], axis=0)
+        return out
     if not np.isnan(a).any():
         return np.median(a, axis=axis)
     with np.errstate(all="ignore"):
@@ -66,14 +78,18 @@ def ring_neighbours(k, ns, closed=True):
                 yield j
 
 
-def repair(S, unused, closed=True, block=BLOCK):
-    """Return (repaired copy, code matrix, list of (sensor, block, source, reason))."""
+def repair(S, unused, closed=True, block=BLOCK, inplace=False):
+    """Return (repaired copy, code matrix, list of (sensor, block, source, reason)).
+
+    inplace=True repairs S itself and returns it (no second copy of the frame: 133 MB less for the whole run view); only for an
+    array nobody else holds.  The numbers are the same: a repair is written into a sensor and block that is not working, and
+    only working sensors are read from."""
     S = np.asarray(S, float)
     n, ns = S.shape
     unused = np.asarray(unused, bool)
     code = classify(S, unused, block)
     good = code == 0
-    R = S.copy(order="K")                      # keeps the memory layout of S: a frame's sensor columns are contiguous, and the
+    R = S if inplace else S.copy(order="K")    # keeps the memory layout of S: a frame's sensor columns are contiguous, and the
                                                # medians and the drawing that follow work column by column (2x faster than C order)
     base = {}
 

@@ -316,12 +316,14 @@ class Viewer(QWidget):
     # ------------------------------------------------------------------ drawing
     def _sensor_matrix(self):
         names = self.run.sensor_columns
-        S = self.df[names].to_numpy(np.float64) if names else np.zeros((len(self.df), 0))
+        S = np.empty((len(self.df), len(names)), np.float64, order="F")        # ours alone: repaired in place; made column by column,
+        for k, nm in enumerate(names):                                          # not through a copy of the whole frame (67 MB more)
+            S[:, k] = self.df[nm].to_numpy()
         txt = ""
         if self.chk_repair.isChecked() and S.shape[1]:
             unused = [n in self.run.profile.not_used for n in names]
             S, code, events = sproc.repair(S, unused, self.run.profile.ring_closed,
-                                           block=max(200, min(sproc.BLOCK, len(S) // 4 or 1)))
+                                           block=max(200, min(sproc.BLOCK, len(S) // 4 or 1)), inplace=True)
             bad = sorted({names[k] for k, b, s, r in events if r != "NOT USED"})
             txt = f"Repaired for display: {len(bad)} dead sensor(s)" + (f": {', '.join(bad[:12])}" if bad else "")
         self.lbl_health.setText(txt)

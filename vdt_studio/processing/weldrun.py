@@ -26,7 +26,7 @@ def suggest_run(run, metres_of=None, extra=(), marks=(), progress=None, cancel=N
             return []
         if progress:
             progress(i, len(files), f"data log {f['n']}")
-        df = run.load_file(f["n"], cols + list(extra))
+        df = run.load_file(f["n"], cols + list(extra), cache=False)       # each log once: nothing to keep
         m = None if metres_of is None else metres_of(df)
         out += detect.weld_candidates(df["COUNTER"].to_numpy(), df[cols].to_numpy(float), metres=m, rate=rate)
     if progress:

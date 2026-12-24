@@ -180,6 +180,26 @@ def test_repair_gives_the_same_numbers_as_before_and_keeps_the_memory_layout(ord
     assert not np.shares_memory(R, S)               # still a copy: the loaded frame is never changed
 
 
+@pytest.mark.parametrize("order", ["F", "C"])
+def test_repair_in_place_gives_the_same_numbers_without_a_second_copy(order):
+    rng = np.random.default_rng(4)
+    n, ns, block = 6000, 10, 1000
+    S = rng.normal(2000, 30, (n, ns)).round()
+    S[:, 2] = 0
+    S[1000:3000, 6] = 777.0
+    S[:, 0] = np.nan
+    unused = [False] * ns
+    unused[8] = True
+    S = np.asarray(S, order=order)
+    keep = S.copy(order="K")
+    R0, code0, ev0 = _repair_as_it_was(S, unused, block=block)
+    mine = S.copy(order="K")
+    R, code, ev = sensors.repair(mine, unused, block=block, inplace=True)
+    assert R is mine and np.array_equal(R, R0, equal_nan=True) and np.array_equal(code, code0) and ev == ev0
+    R2, _, _ = sensors.repair(S, unused, block=block)                              # the plain call leaves its input alone
+    assert np.array_equal(S, keep, equal_nan=True) and R2 is not S and np.array_equal(R2, R0, equal_nan=True)
+
+
 def test_the_viewer_keeps_the_medians_and_noise_while_the_numbers_drawn_stay_the_same(run26, tmp_path, monkeypatch):
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
@@ -294,6 +314,65 @@ def test_the_stitched_csv_export_is_the_same_text_as_the_plain_pandas_one(run26,
     for i, n in enumerate((2, 3)):
         ex.stitched_frame(run26, n, dist).to_csv(expect, mode="w" if i == 0 else "a", header=i == 0, index=False, float_format="%.10g")
     assert open(single[0], "rb").read() == expect.read_bytes()
+
+
+@pytest.mark.parametrize("with_nan", [False, True])
+def test_the_median_of_a_big_frame_is_taken_a_few_columns_at_a_time_with_the_same_numbers(with_nan):
+    rng = np.random.default_rng(6)
+    a = rng.integers(1000, 56000, (45000, 49)).astype(np.float64)               # more than BIG elements, more than 6 columns
+    assert a.size > sensors.BIG
+    if with_nan:
+        a[rng.random(a.shape) < 0.01] = np.nan
+        a[:, 7] = np.nan                                                          # a sensor with no value at all
+    with np.errstate(all="ignore"):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            expect = np.nanmedian(a, axis=0) if with_nan else np.median(a, axis=0)
+            got = sensors.fast_nanmedian(np.asfortranarray(a), axis=0)
+    assert got.shape == expect.shape and np.array_equal(got, expect, equal_nan=True)
+    small = a[:100]                                                               # below the limit: the plain call
+    assert np.array_equal(sensors.fast_nanmedian(small, axis=0), np.nanmedian(small, axis=0), equal_nan=True)
+
+
+def test_the_run_keeps_only_a_few_frames_and_a_job_over_all_logs_keeps_none(run26, monkeypatch):
+    from vdt_studio.storage import run as runmod
+    r = Run(run26.dir)
+    nums = r.file_numbers
+    assert len(nums) >= 3
+    a = r.load_file(nums[0])
+    assert r.load_file(nums[0]) is a and len(r._cache) == 1                      # kept: the same frame again
+    before = len(r._cache)
+    b = r.load_file(nums[1], cache=False)
+    assert len(r._cache) == before and b is not r.load_file(nums[1], cache=False)    # a job over all logs keeps nothing
+    monkeypatch.setattr(runmod, "CACHE_FRAMES", 2)
+    r.load_file(nums[1])
+    r.load_file(nums[2])
+    assert len(r._cache) == 2 and (nums[0], None) not in r._cache                   # the least recently used one went
+    r.load_file(nums[1])                                                             # used again: now the newest ...
+    r.load_file(nums[0])
+    assert (nums[1], None) in r._cache and (nums[2], None) not in r._cache          # ... so the other one went
+    monkeypatch.setattr(runmod, "CACHE_BYTES", 1)                                    # over the size limit: only the newest stays
+    c = r.load_file(nums[2])
+    assert list(r._cache.values()) == [c]
+
+
+def test_frames_can_be_loaded_from_several_threads_at_once(run26):
+    import threading
+    r = Run(run26.dir)
+    errors, nums = [], r.file_numbers
+
+    def work(seed):
+        try:
+            for i in range(25):
+                df = r.load_file(nums[(seed + i) % len(nums)], cache=(i % 3 != 0))
+                assert len(df) > 0
+        except Exception as e:                                                       # pragma: no cover
+            errors.append(e)
+    ts = [threading.Thread(target=work, args=(k,)) for k in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errors and len(r._cache) <= 4
 
 
 def test_bend_suggestion_and_clock():

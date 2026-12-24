@@ -49,7 +49,7 @@ def flag_texts(run, flags):
 def stitched_frame(run, n, dist: DistanceModel | None = None):
     """One raw file as the legacy stitched layout:
     COUNTER, FILE_NO, RAW_COUNTER, <data columns>, DISTANCE_MM, ODO_STATUS, REMARKS."""
-    df = run.load_file(n)
+    df = run.load_file(n, cache=False)                  # an export reads every log once: nothing to keep
     cols = run.columns
     out = df[["COUNTER", "FILE_NO", "RAW_COUNTER"]].copy()
     for c in cols:

@@ -14,9 +14,11 @@ The run is never loaded into RAM as a whole: one part (one raw file) at a time.
 from __future__ import annotations
 
 import bisect
+import collections
 import json
 import logging
 import os
+import threading
 import time
 
 import numpy as np
@@ -28,6 +30,18 @@ from ..profiles import profile as prof
 
 log = logging.getLogger("vdt.run")
 META = ("FILE_NO", "RAW_COUNTER", "FLAGS", "ODO_OK")
+CACHE_FRAMES = 4                 # data log frames kept for stepping back and forth ...
+CACHE_BYTES = 80 * 2**20         # ... as long as they do not hold more than this (the newest is always kept)
+
+
+def release_arrow_memory():
+    """Give the memory Arrow used for reading a file (decoding buffers, freed frames) back to the system.
+
+    Its allocator keeps what it freed: after reading the 26 in overview the program held 50 MB it no longer needed."""
+    try:
+        pa.default_memory_pool().release_unused()
+    except Exception:
+        pass
 
 
 class Run:
@@ -39,7 +53,8 @@ class Run:
         with open(mp, encoding="utf-8") as fh:
             self.meta = json.load(fh)
         self.profile = prof.from_dict(self.meta["profile"])
-        self._cache = {}
+        self._cache = collections.OrderedDict()                       # (log, columns) -> frame, least recently used first
+        self._cache_lock = threading.Lock()                           # helper threads load logs too
         self._attach_log()
         if "files" not in self.meta:
             self.rebuild_index()
@@ -82,7 +97,8 @@ class Run:
         self.meta["total_rows"] = off
         self.meta["indexed"] = time.strftime("%Y-%m-%d %H:%M:%S")
         self.save()
-        self._cache.clear()
+        with self._cache_lock:
+            self._cache.clear()
         self.build_overview(progress)
         log.info("index rebuilt: %d files, %d rows", len(files), off)
 
@@ -141,11 +157,18 @@ class Run:
     def total_rows(self) -> int:
         return int(self.meta.get("total_rows", 0))
 
-    def load_file(self, n, columns=None) -> pd.DataFrame:
-        """One raw file of the run as a DataFrame with COUNTER (global) first."""
+    def load_file(self, n, columns=None, cache=True) -> pd.DataFrame:
+        """One raw file of the run as a DataFrame with COUNTER (global) first.
+
+        The last few frames are kept (CACHE_FRAMES, CACHE_BYTES; the least recently used go first), so stepping back and forth
+        between data logs does not read them again.  A job that walks through all the logs passes cache=False: each frame is
+        used once, and kept it would push out the ones the viewer needs and leave 100 MB behind."""
         key = (n, tuple(columns) if columns else None)
-        if key in self._cache:
-            return self._cache[key]
+        with self._cache_lock:
+            hit = self._cache.get(key)
+            if hit is not None:
+                self._cache.move_to_end(key)
+                return hit
         info = self.file_info(n)
         if info is None:
             raise KeyError(f"file {n} is not in this run")
@@ -154,10 +177,17 @@ class Run:
             want = list(dict.fromkeys(list(META) + [c for c in columns if c in self.columns]))
         t = pq.read_table(os.path.join(self.parts_dir, stitch_part(n)), columns=want)
         df = t.to_pandas()
+        del t
+        release_arrow_memory()
         df.insert(0, "COUNTER", df["RAW_COUNTER"].astype(np.int64) + info["offset"])
-        if len(self._cache) > 6:
-            self._cache.pop(next(iter(self._cache)))
-        self._cache[key] = df
+        if cache:
+            with self._cache_lock:
+                self._cache[key] = df
+                self._cache.move_to_end(key)
+                total = sum(f.memory_usage(deep=False).sum() for f in self._cache.values())
+                while len(self._cache) > 1 and (len(self._cache) > CACHE_FRAMES or total > CACHE_BYTES):
+                    _, old = self._cache.popitem(last=False)
+                    total -= old.memory_usage(deep=False).sum()
         return df
 
     def overview(self, columns=None) -> pd.DataFrame:
@@ -167,7 +197,9 @@ class Run:
         want = None
         if columns:
             want = ["COUNTER"] + list(META) + [c for c in columns if c in self.columns]
-        return pq.read_table(path, columns=want).to_pandas()
+        df = pq.read_table(path, columns=want).to_pandas()
+        release_arrow_memory()
+        return df
 
     def locate(self, counter: int):
         """Global COUNTER -> (file number, raw counter)."""

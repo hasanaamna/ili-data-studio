@@ -649,7 +649,7 @@ def build(run_dir, wheel_dir=None, progress=None, cancel=None):
         n = f["n"]
         if progress:
             progress(k, total, f"data log {n}")
-        df = run.load_file(n, live + imu_cols + wheels.run_columns())
+        df = run.load_file(n, live + imu_cols + wheels.run_columns(), cache=False)       # each log once: nothing to keep
         S = df[live].to_numpy(float)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
