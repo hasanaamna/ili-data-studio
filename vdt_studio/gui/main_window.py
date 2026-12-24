@@ -162,7 +162,8 @@ class MarksPanel(QWidget):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, open_path=None):
+        """open_path: the run folder to open (the one named on the command line); without it the last run is reopened."""
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} v{__version__}")
         self.resize(1500, 920)
@@ -199,12 +200,14 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.info)
         self._menus()
         self._tab_changed(self.tabs.currentIndex())              # the first tab is the whole-window Run map
-        last = self.settings.value("last_run", "")
-        if last and os.path.exists(os.path.join(last, "run.json")):
+        first = open_path or self.settings.value("last_run", "")
+        if first and os.path.exists(os.path.join(first, "run.json")):
             try:
-                self.open_run(last)
+                self.open_run(first)
             except Exception as e:
-                log.warning("could not reopen last run: %s", e)
+                log.warning("could not open the run at start: %s", e)
+        elif open_path:
+            log.warning("run folder from the command line has no run.json: %s", open_path)
 
     # ------------------------------------------------------------------ menus
     def _menus(self):

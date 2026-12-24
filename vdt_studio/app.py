@@ -25,10 +25,9 @@ def main():
     app.setOrganizationName("VDT")
     app.setStyle("Fusion")
     from .gui.main_window import MainWindow
-    w = MainWindow()
+    path = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else None
+    w = MainWindow(open_path=path)                 # one run is opened once: the one named, else the last one
     w.show()
-    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        w.open_run(sys.argv[1])
     return app.exec()
 
 

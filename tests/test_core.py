@@ -174,6 +174,29 @@ def test_the_pdf_report_lists_the_imu_turns_when_there_are_some(run26, tmp_path,
     assert imu[2][:7] == ["300.5", 2, "2,500", "bend", "-6.2", "up / down", "8"] and imu[2][7] == ""
 
 
+def test_the_window_opens_one_run_once_at_start(run26, tmp_path, monkeypatch):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from vdt_studio.gui import main_window as mw
+    ini = str(tmp_path / "settings.ini")                                  # never the user's own settings
+    monkeypatch.setattr(mw, "QSettings", lambda *a: QSettings(ini, QSettings.IniFormat))
+    opened = []
+    real = mw.MainWindow.open_run
+    monkeypatch.setattr(mw.MainWindow, "open_run", lambda self, p: (opened.append(p), real(self, p))[1])
+    w = mw.MainWindow(open_path=run26.dir)
+    assert opened == [run26.dir] and w.run is not None                      # the named run, once (not also the last one)
+    w.close()
+    opened.clear()
+    w = mw.MainWindow()                                                     # no name: the last run is reopened
+    assert opened == [run26.dir]
+    w.close()
+    opened.clear()
+    w = mw.MainWindow(open_path=str(tmp_path))                              # a folder without run.json: nothing opens
+    assert opened == [] and w.run is None
+    w.close()
+
+
 def test_pipebook_load(tmp_path):
     p = tmp_path / "pb.csv"
     p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")
