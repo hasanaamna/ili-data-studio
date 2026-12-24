@@ -226,7 +226,7 @@ Nothing is marked until you press **Accept**. Three commands look for places to 
 - **Tools > Suggest girth welds (this data log)** (Ctrl+W) lists the places where nearly every working arm kicks at the same moment while the tool moves. Sensors marked NOT USED are left out; a dent that moves only a few arms is not a weld.
 - **Tools > Suggest girth welds (whole run)** (Ctrl+Shift+W) does the same for every data log (about 20 seconds, with a progress bar and **Cancel**).
 
-Welds that already have a girth weld mark are left out. With a distance (the odometer table of the Tool motion data) the spacing of the welds is checked as well: a bump less than 8 m from a stronger one is scored low ("probably not a separate weld", typical of a tool that sticks and shoots), and where two welds are 17 m or more apart a weaker bump near the places where the missing pipes would end is offered as a guess.
+Welds that already have a girth weld mark are left out. With a distance (the odometer table of the Tool motion data) the spacing of the welds is checked as well: a bump less than 8 m from a stronger one is scored low ("probably not a separate weld", typical of a tool that sticks and shoots), so is a bump while the odometer shows the tool standing still (a knock, not a weld), and where two welds are 17 m or more apart a weaker bump near the places where the missing pipes would end is offered as a guess.
 
 ![Bend suggestions](img/05_bend_suggestions.png)
 
