@@ -17,7 +17,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QLabel, QSizePolicy, QVBoxLayout
 
-from ..processing.bendfield import CLOSED, NODATA, OPEN, QUIET, STOP, BendField
+from ..processing.bendfield import CLOSED, INSIDE, NODATA, OPEN, QUIET, REF, STOP, Z, BendField
 
 log = logging.getLogger("vdt.bendring")
 C_CLOSED, C_OPEN, C_QUIET = "#d95f02", "#1b6ca8", "#8a8a8a"
@@ -146,12 +146,16 @@ class BendRing(QFrame):
         self.setMinimumWidth(300)
         self.setMaximumWidth(460)
         lay.addWidget(self.pw)
-        key = QLabel("<span style='color:%s'>&#9632;</span> bar inwards: arm pressed closed &nbsp; "
-                     "<span style='color:%s'>&#9632;</span> bar outwards: open<br>"
-                     "grey dot: quiet &nbsp; hollow dot: on its end stop &nbsp; tiny dot: NOT USED slot<br>"
-                     "Point at a dot for its name and value." % (C_CLOSED, C_OPEN))
+        key = QLabel("<span style='color:%s'>&#9632;</span> pressed closed (bar in) &nbsp; "
+                     "<span style='color:%s'>&#9632;</span> open outwards (bar out)<br>"
+                     "<span style='color:%s'>&#9679;</span> quiet &nbsp; &#9675; on its end stop &nbsp; &middot; not used<br>"
+                     "Point at a dot to see which sensor it is." % (C_CLOSED, C_OPEN, C_QUIET))
         key.setWordWrap(True)
         key.setStyleSheet("font-size:10px; color:#444;")
+        key.setToolTip(f"A sensor counts as moved when its level over the {INSIDE:g} m each side of the pointer differs from its own "
+                       f"level {REF[0]:g} to {REF[1]:g} m before and after by more than {Z:g} times its usual scatter.\n"
+                       "A weld bead (a few samples) or a slow drift of the whole run does not count.\n"
+                       "A sensor on its low end stop can only report closing, so it is drawn hollow and not counted.")
         lay.addWidget(key)
         self.lbl = QLabel("")
         self.lbl.setWordWrap(True)
@@ -263,7 +267,7 @@ class BendRing(QFrame):
                 half += ok
                 rows.append((f"{e.metres:,.0f} m, log {m.locate(e.metres)}: {e.verdict} {abs(e.angle):.0f} deg - "
                              f"{nc} closed / {no} open{'  (half and half)' if ok else ''}", bm))
-            self.cmb_imu.addItem(f"Bends found by the IMU ({len(rows)}): half and half at {half}", None)
+            self.cmb_imu.addItem(f"IMU bends ({len(rows)}): half and half at {half}", None)
             for text, bm in rows:
                 self.cmb_imu.addItem(text, bm)
             self.cmb_imu.setVisible(bool(rows))
@@ -271,7 +275,7 @@ class BendRing(QFrame):
             self.cmb_imu.setVisible(False)
         self.cmb_lean.clear()
         places = f.lean_places(15, skip=m.skip_zones())
-        self.cmb_lean.addItem(f"Where the sensors lean most to one side (top {len(places)})", None)
+        self.cmb_lean.addItem(f"Strongest lean (top {len(places)})", None)
         for pm, pct in places:
             nc, no = f.split_at(pm, self.up_closed)
             e = m.nearest_event(pm, 20.0)
