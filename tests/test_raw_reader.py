@@ -146,7 +146,9 @@ def test_a_run_stitched_with_either_reader_is_the_same(tmp_path, monkeypatch):
     for f in fast.files:
         a = pq.read_table(os.path.join(fast.parts_dir, "part_%05d.parquet" % f["n"]))
         b = pq.read_table(os.path.join(slow.parts_dir, "part_%05d.parquet" % f["n"]))
-        assert a.equals(b) and a.num_rows == f["rows"]
+        assert a.schema.equals(b.schema) and a.num_rows == b.num_rows == f["rows"]
+        for name in a.column_names:                                                    # bit for bit, so missing values (NaN) count too
+            assert a.column(name).to_numpy().tobytes() == b.column(name).to_numpy().tobytes(), name
         sa = json.load(open(os.path.join(fast.parts_dir, "stats_%05d.json" % f["n"])))
         sb = json.load(open(os.path.join(slow.parts_dir, "stats_%05d.json" % f["n"])))
         sa.pop("seconds"), sb.pop("seconds")

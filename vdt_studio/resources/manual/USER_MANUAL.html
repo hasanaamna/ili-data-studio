@@ -305,7 +305,7 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 <li>Below you find the 3D view of the tool in the pipe, a cross-section, the speed / ahead-or-behind / all-sensor curves against time, a 2D side view along the line with the weld marks, and a summary in numbers for the log.</li>
 </ol>
 <p>How to read it: <strong>stuck and shoot</strong> is a restart after a stop of one second or more that reaches 3 m/s within 6 s. A weld mark is called <strong>close</strong> when it is less than 8 m after the previous one (two pipe joints are about 12 m apart). Wheel slip is not removed, so a log where the wheels turn but the arms hardly move is shown as "wheels only".</p>
-<p>If you change weld marks, the tab tells you that the replay is out of date; press <strong>Rebuild...</strong> (it can also use another wheel data folder). The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.</p>
+<p>If you change weld marks, the tab tells you that the replay is out of date; press <strong>Rebuild...</strong> (it can also use another wheel data folder). When only the weld marks changed, this takes a few seconds: the Studio keeps what it worked out from the data logs in <code>motion/records.json</code> and only places the marks again; it reads the logs again if they, the wheel copies or the wheel folder changed. The compact installer has no built-in web view: there the tab shows a button that opens the same page in your web browser.</p>
 <h3>5.2 Odometer distance under the mouse pointer</h3>
 <p>Move the mouse over the sensor chart or the roll / pitch / yaw strip and the yellow label shows how far the tool had travelled at that point, for example <code>odo 660.18 m</code>. The same number is in the status bar. The dashed line marks the position.</p>
 <ul>
@@ -333,7 +333,7 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 </ul>
 <p>Welds that already have a girth weld mark are left out. With a distance (the odometer table of the Tool motion data) the spacing of the welds is checked as well: a bump less than 8 m from a stronger one is scored low ("probably not a separate weld", typical of a tool that sticks and shoots), so is a bump while the odometer shows the tool standing still (a knock, not a weld), and where two welds are 17 m or more apart a weaker bump near the places where the missing pipes would end is offered as a guess.</p>
 <p><p><img src="img/05_bend_suggestions.png" width="900"><br><i>Bend suggestions</i></p></p>
-<p>The list shows the counters, the data log, the <strong>Distance m</strong> (when the run has a distance), the <strong>Score %</strong> and why the place was suggested. Suggestions that score under 40 % are hidden until you tick <strong>Also show the weak ones</strong>; <strong>Accept all shown</strong> marks only what the list shows. Double-click a row to see it on the chart, choose the type in <strong>Accept as</strong>, then <strong>Accept</strong> or <strong>Reject</strong>. The reason is kept in the mark's comment.</p>
+<p>The list shows the counters, the data log, the <strong>Distance m</strong> (when the run has a distance), the <strong>Score %</strong> and why the place was suggested. Suggestions that score under 40 % are hidden until you tick <strong>Also show the weak ones</strong>; <strong>Accept all shown</strong> marks only what the list shows, in one step (a fraction of a second for 200 suggestions); <strong>Undo</strong> (Ctrl+Z) takes all of them back together. Double-click a row to see it on the chart, choose the type in <strong>Accept as</strong>, then <strong>Accept</strong> or <strong>Reject</strong>. The reason is kept in the mark's comment.</p>
 <p><p><img src="img/06_weld_suggestions.png" width="900"><br><i>Weld suggestions</i></p></p>
 <p>On the 26 in test run the weld finder agrees with the 243 welds that were marked there by hand and by analysis: 96 % of what it suggests is one of them, and it finds 98 % of them. The bend finder finds 7 of the 9 turns that the IMU shows along the odometer when it works on one data log at a time, and all 9 when the Tool motion data is built.</p>
 <h2>7. Distance and the pipe book</h2>
@@ -451,7 +451,7 @@ VDT_ILI_Studio_CLI.exe --cli export &quot;E:\Run\EGP26_RUN&quot; --out &quot;E:\
 </tr>
 <tr>
 <td>Tool motion tab says the weld marks have changed</td>
-<td>Press Rebuild... to read the logs again with the new marks.</td>
+<td>Press Rebuild... to update the replay with the new marks (a few seconds).</td>
 </tr>
 <tr>
 <td>The status bar says <code>odo: not built yet</code> and no label follows the mouse</td>
