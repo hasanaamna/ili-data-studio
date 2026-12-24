@@ -197,6 +197,34 @@ def test_the_window_opens_one_run_once_at_start(run26, tmp_path, monkeypatch):
     w.close()
 
 
+def test_the_pointer_reuses_the_distance_arrays_until_the_data_or_the_distance_changes(run26, tmp_path, monkeypatch):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from vdt_studio.gui import main_window as mw
+    ini = str(tmp_path / "settings.ini")
+    monkeypatch.setattr(mw, "QSettings", lambda *a: QSettings(ini, QSettings.IniFormat))
+    w = mw.MainWindow(open_path=run26.dir)
+    v = w.viewer
+    v.dist.method = "anchors"                                              # in memory only: the run's own settings stay as they are
+    v.dist.anchors = [(0, 0.0), (4000, 100.0), (8000, 300.0)]
+    assert v.dist.available
+    a = v._dist_arrays()
+    assert a is not None and len(a[0]) == len(a[1]) >= 2 and np.all(np.diff(a[1]) >= 0)
+    assert v._dist_arrays() is a                                           # the same arrays again: nothing was worked out
+    v.dist.anchors = [(0, 0.0), (4000, 200.0), (8000, 600.0)]              # the distance settings changed: new numbers
+    b = v._dist_arrays()
+    assert b is not a and np.allclose(b[1], 2 * a[1]) and v._dist_arrays() is b
+    n2 = [f["n"] for f in run26.files][1]
+    v.show_file(n2)                                                        # other data: new arrays again
+    c = v._dist_arrays()
+    assert c is not b and v._dist_arrays() is c
+    expect = v.dist.distance_m(v.df)
+    ok = ~np.isnan(expect)
+    assert np.allclose(c[1], np.maximum.accumulate(expect[ok]))            # the same numbers as without the cache
+    w.close()
+
+
 def test_pipebook_load(tmp_path):
     p = tmp_path / "pb.csv"
     p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")
