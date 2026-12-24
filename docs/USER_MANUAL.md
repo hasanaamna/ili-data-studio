@@ -230,7 +230,7 @@ Welds that already have a girth weld mark are left out. With a distance (the odo
 
 ![Bend suggestions](img/05_bend_suggestions.png)
 
-The list shows the counters, the data log, the **Distance m** (when the run has a distance), the **Score %** and why the place was suggested. Suggestions that score under 40 % are hidden until you tick **Also show the weak ones**; **Accept all shown** marks only what the list shows. Double-click a row to see it on the chart, choose the type in **Accept as**, then **Accept** or **Reject**. The reason is kept in the mark's comment.
+The list shows the counters, the data log, the **Distance m** (when the run has a distance), the **Score %** and why the place was suggested. Suggestions that score under 40 % are hidden until you tick **Also show the weak ones**; **Accept all shown** marks only what the list shows, in one step (a fraction of a second for 200 suggestions); **Undo** (Ctrl+Z) takes all of them back together. Double-click a row to see it on the chart, choose the type in **Accept as**, then **Accept** or **Reject**. The reason is kept in the mark's comment.
 
 ![Weld suggestions](img/06_weld_suggestions.png)
 

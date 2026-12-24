@@ -639,19 +639,24 @@ class SuggestionsDialog(QDialog):
             self._fill()
 
     def _accept_all(self):
-        for c in list(self._rows):
-            self._mark(c)
+        rows = list(self._rows)
+        self.viewer.add_marks([self._mark_args(c) for c in rows], source="suggested")      # one save and one redraw, not one per mark
+        for c in rows:
             self.cands.remove(c)
         self._fill()
 
-    def _mark(self, c):
+    def _mark_args(self, c):
+        """(type, counter, counter_end or None, comment) of the mark that accepting suggestion c makes."""
         t = self.cmb_type.currentText()
         from ..features.marks import SPAN_TYPES
         note = f"suggested {c.score:.0f}%: {c.info}" if c.info else f"suggested {c.score:.0f}%"
         if t in SPAN_TYPES and c.end > c.start:
-            self.viewer.add_mark(t, c.start, c.end, comment=note, source="suggested")
-        else:
-            self.viewer.add_mark(t, c.mid, None, comment=note, source="suggested")
+            return t, c.start, c.end, note
+        return t, c.mid, None, note
+
+    def _mark(self, c):
+        t, a, b, note = self._mark_args(c)
+        self.viewer.add_mark(t, a, b, comment=note, source="suggested")
 
     def _reject(self):
         r, c = self._sel()

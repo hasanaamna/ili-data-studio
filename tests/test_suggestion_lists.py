@@ -13,9 +13,12 @@ def _app():
 
 
 def _viewer(marked, has_distance=True):
+    def add_marks(items, source="manual"):
+        for t, c, c_end, comment in items:                                 # the same record as one add_mark call leaves
+            marked.append(((t, c, c_end), {"comment": comment, "source": source}))
     return SimpleNamespace(run=SimpleNamespace(locate=lambda c: (7, c)),
                            metres_at_counter=(lambda c: c / 1000.0) if has_distance else (lambda c: None),
-                           add_mark=lambda *a, **k: marked.append((a, k)), goto_counter=lambda *a, **k: None)
+                           add_mark=lambda *a, **k: marked.append((a, k)), add_marks=add_marks, goto_counter=lambda *a, **k: None)
 
 
 def test_the_list_hides_weak_suggestions_and_accept_all_takes_only_the_shown_ones():

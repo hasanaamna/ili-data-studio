@@ -139,7 +139,7 @@ class MarksPanel(QWidget):
         pbb = pb.bends()
         if not bends or not pbb:
             QMessageBox.information(self, "Auto-match", "Needs bend marks and pipe book bends."); return
-        used, n = set(), 0
+        used, n, updates = set(), 0, []
         for m in bends:
             if dist.available:
                 d = dist.at_counter(m.mid_counter)
@@ -154,8 +154,9 @@ class MarksPanel(QWidget):
                 b = rest[0]
             used.add(b.ref)
             s, e = pb.rel(b)
-            st.update(m.id, pipebook_ref=b.ref, pipebook_m=round((s + e) / 2, 3))
+            updates.append((m.id, {"pipebook_ref": b.ref, "pipebook_m": round((s + e) / 2, 3)}))
             n += 1
+        st.update_many(updates)                                  # one save and one undo step for all the matches
         self.main.marks_changed()
         QMessageBox.information(self, "Auto-match", f"{n} of {len(bends)} bend marks matched. Check them in the "
                                 "table, then Tools > Distance calibration > Rebuild from marks.")

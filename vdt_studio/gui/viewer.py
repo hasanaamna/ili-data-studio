@@ -600,7 +600,8 @@ class Viewer(QWidget):
         else:
             self.add_mark(t, c, None, sensor_y=pt.y())
 
-    def add_mark(self, t, c, c_end=None, sensor_y=None, comment=None, source="manual"):
+    def _new_mark(self, t, c, c_end=None, sensor_y=None, comment=None, source="manual"):
+        """The Mark for a feature at counter c (not stored yet) and the data log and raw counter it falls in."""
         n, rc = self.run.locate(c)
         m = Mark(type=t, counter=int(c), counter_end=None if c_end is None else int(c_end),
                  comment=comment if comment is not None else self.current_comment(),
@@ -614,10 +615,25 @@ class Viewer(QWidget):
                 b, dd = self.pipebook.nearest_bend(m.distance_m)
                 if b is not None:
                     m.comment = (m.comment + f" (nearest pipe book bend {b.ref}, {dd:.0f} m)").strip()
+        return m, n, rc
+
+    def add_mark(self, t, c, c_end=None, sensor_y=None, comment=None, source="manual"):
+        m, n, rc = self._new_mark(t, c, c_end, sensor_y, comment, source)
         self.store.add(m)
         self._after_mark_change()
         self.status.emit(f"Marked {t} at counter {c:,} (data log {n}, raw counter {rc})")
         return m
+
+    def add_marks(self, items, source="manual"):
+        """Many marks in one step, items = [(type, counter, counter_end or None, comment)]: the marks add_mark makes one by one,
+        with one save, one undo step and one redraw (accepting 200 suggestions one by one took 10 s)."""
+        new = [self._new_mark(t, c, c_end, None, comment, source)[0] for t, c, c_end, comment in items]
+        if not new:
+            return []
+        self.store.add_many(new)
+        self._after_mark_change()
+        self.status.emit(f"Marked {len(new)} features")
+        return new
 
     def clock_at(self, counter, sensor_index):
         names = self.run.sensor_columns

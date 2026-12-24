@@ -1,11 +1,12 @@
 """Feature marks (launcher, receiver, bends, welds, valves ...) stored in run_dir/marks.json."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 
 FEATURE_TYPES = [
     "LAUNCHER", "RECEIVER",
@@ -42,6 +43,14 @@ class Mark:
         return self.type.startswith("BEND")
 
 
+_FIELDS = tuple(Mark.__dataclass_fields__)
+
+
+def _as_dict(m: Mark) -> dict:
+    """The fields of a mark as a plain dict (what dataclasses.asdict gives for these plain values, without its deep copy)."""
+    return {k: getattr(m, k) for k in _FIELDS}
+
+
 class MarkStore:
     def __init__(self, path):
         self.path = path
@@ -62,14 +71,14 @@ class MarkStore:
     def save(self):
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"marks": [asdict(m) for m in self.marks]}, fh, indent=1)
+            json.dump({"marks": [_as_dict(m) for m in self.marks]}, fh, indent=1)
         os.replace(tmp, self.path)
 
     def sort(self):
         self.marks.sort(key=lambda m: m.counter)
 
     def _snap(self):
-        self._undo.append([Mark(**asdict(m)) for m in self.marks])
+        self._undo.append([copy.copy(m) for m in self.marks])
         self._undo = self._undo[-50:]
 
     def add(self, mark: Mark):
@@ -80,6 +89,20 @@ class MarkStore:
         self.sort()
         self.save()
         return mark
+
+    def add_many(self, marks):
+        """Several marks as one step (one undo, one save): the same marks, in the same order, as add() for each of them."""
+        marks = list(marks)
+        if not marks:
+            return marks
+        self._snap()
+        for mark in marks:
+            if mark.type in ("LAUNCHER", "RECEIVER"):
+                self.marks = [m for m in self.marks if m.type != mark.type]
+            self.marks.append(mark)
+        self.sort()
+        self.save()
+        return marks
 
     def remove(self, mark_id):
         self._snap()
@@ -92,6 +115,20 @@ class MarkStore:
             if m.id == mark_id:
                 for k, v in kw.items():
                     setattr(m, k, v)
+        self.sort()
+        self.save()
+
+    def update_many(self, updates):
+        """updates: [(mark_id, {field: value}), ...] as one step (one undo, one save), like update() for each of them."""
+        updates = list(updates)
+        if not updates:
+            return
+        self._snap()
+        for mark_id, kw in updates:
+            for m in self.marks:
+                if m.id == mark_id:
+                    for k, v in kw.items():
+                        setattr(m, k, v)
         self.sort()
         self.save()
 
