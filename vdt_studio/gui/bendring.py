@@ -89,6 +89,17 @@ def build_model(run, odo=None, dist=None) -> RingModel:
     return RingModel(field, used, ring, events, stops, note, locate)
 
 
+def safe_build(run, odo=None, dist=None):
+    """(RingModel, "") or (None, the sentence for the panel): never raises, so it can run on a helper thread."""
+    try:
+        return build_model(run, odo, dist), ""
+    except RingUnavailable as e:
+        return None, str(e)
+    except Exception:
+        log.exception("2D bend view could not be prepared")
+        return None, "The 2D bend view could not be prepared for this run (details are in the log file)."
+
+
 def _bar_segments(r0, r1, sin, cos):
     x = np.empty(2 * len(sin)); y = np.empty(2 * len(sin))
     x[0::2], x[1::2] = r0 * sin, r1 * sin
