@@ -6,15 +6,15 @@ import logging
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
-                               QLabel, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
+                               QLabel, QPushButton, QSizePolicy, QSpinBox, QSplitter, QVBoxLayout, QWidget)
 
 from ..features.marks import SPAN_TYPES, Mark
 from ..motion import builder as motion_builder
 from ..processing import detect, sensors as sproc
-from .bendring import BendRing
+from .bendring import BendRing, RingUnavailable, build_model
 
 log = logging.getLogger("vdt.viewer")
 pg.setConfigOptions(antialias=False, background="w", foreground="k")
@@ -77,18 +77,31 @@ class Viewer(QWidget):
         self.btn_zoom = QPushButton("Box zoom")
         self.btn_zoom.setCheckable(True)
         self.btn_reset = QPushButton("Reset view")
+        self.btn_ring = QPushButton("2D bend view")
+        self.btn_ring.setCheckable(True)
+        self.btn_ring.setChecked(True)
+        self.btn_ring.setToolTip("Show or hide the ring of all 30 sensors at the right (it follows the pointer on the charts)")
         self.lbl_next = QLabel("")
         self.lbl_next.setStyleSheet("background:#fff3a0; padding:3px 8px; border:1px solid #d9c200; font-weight:bold;")
         self.lbl_next.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         for w in (self.btn_prev, self.cmb_file, self.btn_next, self.btn_over, self.btn_mark, self.btn_zoom,
-                  self.btn_reset):
+                  self.btn_reset, self.btn_ring):
             nav.addWidget(w)
         nav.addWidget(self.lbl_next, 1)
         lay.addLayout(nav)
 
         # charts
         self.glw = pg.GraphicsLayoutWidget()
-        lay.addWidget(self.glw, 1)
+        self.ring = BendRing()
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.addWidget(self.glw)
+        self.split.addWidget(self.ring)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 0)
+        self.split.setCollapsible(0, False)
+        self.split.setSizes([10000, 10])               # the panel starts at its own minimum width; drag the handle to widen it
+        lay.addWidget(self.split, 1)
+        self._ring_model, self._ring_pending = None, False
         self.ax_bottom = CounterAxis(orientation="bottom")
         self.p_pb = self.glw.addPlot(row=0, col=0)
         self.p_sens = self.glw.addPlot(row=1, col=0, axisItems={"bottom": self.ax_bottom})
@@ -139,11 +152,10 @@ class Viewer(QWidget):
         self.btn_zoom.toggled.connect(lambda on: self.p_sens.getViewBox().setMouseMode(
             pg.ViewBox.RectMode if on else pg.ViewBox.PanMode))
         self.btn_reset.clicked.connect(self.reset_view)
+        self.btn_ring.toggled.connect(self.ring.setVisible)
+        self.ring.jump.connect(self._ring_jump)
         self.p_sens.scene().sigMouseClicked.connect(self._on_click)
         self.p_sens.scene().sigMouseMoved.connect(self._on_move)
-        self.ring = BendRing(self.glw)
-        self.ring.setFixedWidth(300)
-        self.ring.show()
         self.glw.installEventFilter(self)
         self.glw.viewport().installEventFilter(self)
         self.p_sens.sigXRangeChanged.connect(lambda *_: self._update_next_bend())
@@ -199,6 +211,7 @@ class Viewer(QWidget):
         self.run, self.store, self.dist, self.pipebook = run, store, dist, pipebook
         self._launch_roll = None
         self.reload_odo()
+        self._ring_reset()
         self.cmb_file.clear()
         for f in run.files:
             tag = "" if f.get("odo_status") == "OK" else f"  [{f.get('odo_status')}]"
@@ -238,6 +251,8 @@ class Viewer(QWidget):
                 self.odo = motion_builder.load_odo(self.run.dir)
             except Exception as e:                       # a damaged table must never stop the viewer
                 log.warning("odometer distance table not loaded: %s", e)
+        if getattr(self, "ring", None) is not None and self.df is not None:      # the distance changed: build the ring again
+            self._ring_reset()
 
     def _needed(self):
         p = self.run.profile
@@ -424,7 +439,7 @@ class Viewer(QWidget):
             return
         segs_x, segs_y = [], []
         for it in self.pipebook.items:
-            s, e = self.pipebook.odo_rel(it)
+            s, e = self.pipebook.rel(it)
             c0, c1 = self._metres_to_counter(s), self._metres_to_counter(e)
             if c0 is None or c1 is None:
                 continue
@@ -612,28 +627,40 @@ class Viewer(QWidget):
             label.setVisible(False)
 
     def eventFilter(self, obj, ev):
-        if obj is self.glw and ev.type() == QEvent.Resize:
-            self._place_ring()
         if obj in (self.glw, self.glw.viewport()) and ev.type() == QEvent.Leave:       # the pointer left the charts: no stale readout
             self._hide_cursor()
         return super().eventFilter(obj, ev)
 
-    def _place_ring(self):
-        r = self.ring
-        r.adjustSize()
-        r.move(max(0, self.glw.width() - r.width() - 70), 8)
-        r.raise_()
+    # ------------------------------------------------------------------------------------------ 2D bend view
+    def _ring_reset(self):
+        self._ring_model = None
+        self.ring.clear("Preparing the sensor model for the whole run ..." if self.run is not None else "Open a run to see the sensors.")
+        if self.run is not None and not self._ring_pending:
+            self._ring_pending = True
+            QTimer.singleShot(300, self._ring_prepare)
 
-    def _ring_update(self, c, n):
-        if self.df is None or self.run is None or not self.run.sensor_columns:
+    def _ring_prepare(self):
+        self._ring_pending = False
+        if self.run is None:
             return
         try:
-            self.ring.show_at(self.df, c, self.run.sensor_columns, self.run.profile.not_used,
-                              float(self.run.profile.raw.get("sample_rate_hz") or 1500),
-                              self.run.profile.run_opts.get("overview_step", 40) if self.overview_mode else 1,
-                              f"data log {n}, {self.odo_text(c) or 'COUNTER %d' % c}")
+            self._ring_model = build_model(self.run, self.odo, self.dist)
+            self.ring.set_model(self._ring_model)
+        except RingUnavailable as e:
+            self._ring_model = None
+            self.ring.clear(str(e))
         except Exception:
-            log.exception("bend ring")
+            log.exception("2D bend view could not be prepared")
+            self._ring_model = None
+            self.ring.clear("The 2D bend view could not be prepared for this run (details are in the log file).")
+
+    def _ring_jump(self, metres):
+        if self._ring_model is None:
+            return
+        c = self._ring_model.field.counter_at(metres)
+        self.goto_counter(c, 15000)
+        n, _ = self.run.locate(c)
+        self.ring.show_counter(c, f"data log {n}")
 
     def _on_move(self, pos):
         if self.run is None or self.df is None:
@@ -654,6 +681,8 @@ class Viewer(QWidget):
             self._hide_cursor()
             return
         n, rc = self.run.locate(c)
+        if self._ring_model is not None:
+            self.ring.show_counter(c)
         odo = self.odo_text(c)
         for key, (p, line, label) in self._cursor.items():
             line.setValue(c)
@@ -663,7 +692,6 @@ class Viewer(QWidget):
             _, _, label = self._cursor[hit]
             label.setText(odo)
             label.setPos(pt.x(), pt.y())
-        self._ring_update(c, n)
         txt = f"COUNTER {c:,} | data log {n} raw {rc:,}"
         arr = self._dist_arrays()
         if arr is not None:

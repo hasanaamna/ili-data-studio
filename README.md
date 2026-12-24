@@ -9,6 +9,9 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
   (500+ files / 50M+ rows on an 8 GB laptop).
 * Viewer: one data log per screen, Next/Prev, whole-run overview, zoom/pan, normal / amplified signal,
   red-dot anomalies, sensor repair for display, roll/pitch/yaw strip, pipe book lane + next-bend bar.
+* 2D bend view (panel at the right of the viewer, follows the pointer): all 30 working sensors on a ring, each against its
+  own level in the pipe before and after (closed / open / quiet), how often the half-and-half split occurs in the run, the
+  IMU turn nearest to the pointer, and lists that jump to the IMU bends and to the places where the sensors lean most.
 * Run map tab (View > Run map, Ctrl+1): the whole run by odometer distance on one screen: speed, how far the heading turned,
   all-sensor bumps, weld marks (coloured by their distance to the previous mark), turns found from yaw / pitch along the
   odometer (bend, possible bend, jolt, after a long stop), pipe book bends moved by a fitted scale, and stops. Click a row or

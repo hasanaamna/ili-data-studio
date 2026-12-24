@@ -271,23 +271,3 @@ def test_the_pipe_book_scale_reaches_the_viewer_only_for_the_odometer_table(buil
     assert pb.scale == 1.0 and tab._scale == pytest.approx(0.95)
     tab.hide()
     tab.close()
-
-
-def test_bend_ring_calls_half_closed_half_open():
-    import numpy as np, pandas as pd
-    from vdt_studio.gui.bendring import classify
-    n = 9000
-    names = [f"S{i}" for i in range(12)]
-    rng = np.random.default_rng(1)
-    d = {"COUNTER": np.arange(n)}
-    for k, nm in enumerate(names):
-        v = 8000 + rng.normal(0, 40, n)
-        v[1500:2500] += 2500 if k < 6 else -2500          # the first six close (counts up), the other six open
-        d[nm] = v
-    df = pd.DataFrame(d)
-    used, dev, state, thr = classify(df, 2000, names, {"S11"}, 1500.0, 1)
-    assert len(used) == 11 and (state[:6] == 1).all() and (state[6:] == -1).all()
-    used, dev, state, thr = classify(df, 500, names, set(), 1500.0, 1)
-    assert (state == 0).all()
-    used, dev, state, thr = classify(df, 2000, names, set(), 1500.0, 1, up_is_closed=False)
-    assert (state[:6] == -1).all()

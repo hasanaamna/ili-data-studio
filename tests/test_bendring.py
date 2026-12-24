@@ -1,0 +1,121 @@
+"""The 2D bend view: the whole-run sensor field (no Qt) and the panel (offscreen)."""
+import os
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from vdt_studio.processing.bendfield import BendField, CLOSED, OPEN, STOP
+
+RING = [f"F{a}H{h}" for a in range(1, 13) for h in range(1, 5)]
+NOT_USED = {f"F{a}H{h}" for a in (4, 8, 12) for h in range(1, 5)} | {f"F{a}H{h}" for a in (3, 7, 11) for h in (3, 4)}
+USED = [s for s in RING if s not in NOT_USED]
+
+
+def _run_data(seed=1, metres=800.0, per_m=100):
+    """A pipe of `metres` m, `per_m` rows per metre, 30 working sensors; at 400 to 412 m half of the sensors close and half
+    open; sensor 0 sits on its low end stop; the tool stands still for 40 s at 300 m."""
+    rng = np.random.default_rng(seed)
+    n = int(metres * per_m)
+    m = np.arange(n) / per_m
+    k = len(USED)
+    X = 9000 + 300 * np.arange(k) + rng.normal(0, 60, (n, k)) + 400 * np.sin(m / 40.0)[:, None]
+    bend = (m >= 400) & (m < 412)
+    X[bend, : k // 2] += 700
+    X[bend, k // 2:] -= 700
+    X[:, 0] = 1300 + rng.normal(0, 2, n)                          # on the low end stop
+    still = (m >= 300) & (m < 340)
+    m = np.where(still, 300.0, m)
+    return np.arange(n), m, X.astype(np.float32), n
+
+
+def _field(**kw):
+    counter, metres, X, n = _run_data(**kw)
+    return BendField(counter, metres, X, [RING.index(s) for s in USED], 0.01, len(RING))
+
+
+def test_a_half_and_half_bend_is_seen_and_ordinary_pipe_is_quiet():
+    f = _field()
+    i = f.bin_of(406)
+    dev, st, thr = f.states(i)
+    assert st[0] == STOP                                            # the sensor on its end stop is neither closed nor open
+    assert (st[1:15] == CLOSED).sum() >= 12 and (st[15:] == OPEN).sum() >= 12
+    nc, no = f.counts()
+    assert f.is_half(nc[i], no[i]) and f.valid[i]
+    for far in (150, 600, 700):
+        j = f.bin_of(far)
+        assert nc[j] <= 3 and no[j] <= 3
+    assert f.half_share() < 5.0
+    assert f.lean_percent(i) > 95
+    m, c, o, half = f.best_near(398, span=10)
+    assert 400 <= m <= 412 and half and c >= 12 and o >= 12
+    assert any(400 <= pm <= 412 for pm, _ in f.lean_places(3))
+
+
+def test_the_direction_of_the_counts_can_be_flipped():
+    f = _field()
+    i = f.bin_of(406)
+    _, st_up, _ = f.states(i, True)
+    _, st_down, _ = f.states(i, False)
+    assert ((st_up == CLOSED) == (st_down == OPEN)).all()
+    nc_u, no_u = f.counts(True)
+    nc_d, no_d = f.counts(False)
+    assert (nc_u[i], no_u[i]) == (no_d[i], nc_d[i])
+    assert np.allclose(f.lean_vector(i, True), -f.lean_vector(i, False))
+
+
+def test_a_standing_tool_and_distance_mapping():
+    f = _field()
+    assert f.still[f.bin_of(300.0)] and not f.valid[f.bin_of(300.0)]
+    assert not f.still[f.bin_of(500)]
+    assert abs(f.metres_at(f.counter_at(123.4)) - 123.4) < 0.05
+
+
+def test_the_field_needs_a_distance():
+    counter, metres, X, n = _run_data()
+    with pytest.raises(ValueError):
+        BendField(counter, np.full(n, np.nan), X, [RING.index(s) for s in USED], 0.01, len(RING))
+
+
+def _model(f):
+    from vdt_studio.gui.bendring import RingModel
+    ev = [SimpleNamespace(metres=406.0, verdict="bend", angle=-12.0, plane="yaw", log=7),
+          SimpleNamespace(metres=100.0, verdict="jolt", angle=5.0, plane="pitch", log=2)]
+    return RingModel(f, USED, RING, ev, [], "", lambda m: 7)
+
+
+def test_the_panel_follows_the_pointer_and_lists_places():
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from vdt_studio.gui.bendring import BendRing
+    r = BendRing()
+    r.show()
+    r.set_model(_model(_field()))
+    r.show_metres(406.0)
+    assert r.last["half"] and r.last["closed"] >= 12 and r.last["open"] >= 12 and r.last["stop"] >= 1
+    assert "Half closed, half open here" in r.lbl.text() and "IMU: bend, 12 deg sideways" in r.lbl.text()
+    r.show_metres(600.0)
+    assert not r.last["half"] and "IMU: no turn found" in r.lbl.text()
+    assert r.cmb_imu.count() == 2 and "half and half at 1" in r.cmb_imu.itemText(0)            # the jolt is not listed as a bend
+    assert r.cmb_lean.count() >= 2
+    got = []
+    r.jump.connect(got.append)
+    r.cmb_imu.activated.emit(1)
+    assert len(got) == 1 and 400 <= got[0] <= 412
+    r.show_metres(406.0)
+    r.chk.setChecked(False)                                           # the other way round: closed and open swap
+    assert r.last["half"] and r.last["closed"] >= 12
+    r.clear("nothing")
+    assert r.lbl.text() == "nothing" and not r.cmb_imu.isVisible()
+
+
+def test_the_panel_says_why_it_cannot_be_built():
+    from vdt_studio.gui.bendring import RingUnavailable, build_model
+    import pandas as pd
+    prof = SimpleNamespace(sensors=RING, not_used=NOT_USED, raw={}, run_opts={})
+    run = SimpleNamespace(profile=prof, columns=RING, overview=lambda cols: pd.DataFrame({"COUNTER": [0, 1]}))
+    with pytest.raises(RingUnavailable) as e:
+        build_model(run, None, None)
+    assert "distance" in str(e.value)
