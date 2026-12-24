@@ -22,13 +22,16 @@ import pandas as pd
 STEP = 1.0                  # metres of pipe per bin (the tool can run at 9 m/s: a finer bin holds fewer than 3 overview rows)
 INSIDE = 4.0                # metres each side of the pointer that are compared ...
 REF = (20.0, 60.0)          # ... with the bands from 20 m to 60 m before and after it
-Z = 1.0                     # a deviation must be larger than this many times the sensor's usual scatter
+Z = 1.5                     # a deviation must be larger than this many times the sensor's usual scatter (see the note below)
 MIN_NOISE = 5.0             # counts: the scatter of a perfectly steady sensor is taken as this
 RAIL = 1700.0               # a sensor whose level is below this and that does not scatter sits on its end stop
 STILL_SPEED = 0.03          # m/s: slower than this over a bin and the tool was standing still there
 MIN_ROWS = 3                # overview rows a bin needs to have a level
-MIN_SIDE = 5                # about half and half: at least this many sensors on each side ...
+MIN_SIDE = 4                # about half and half: at least this many sensors on each side ...
 SHARE = 0.4                 # ... and each side at least this share of the sensors that moved
+# Z and MIN_SIDE were tuned on the 26 in run against the 9 bends of its IMU and 3000 ordinary 12 m stretches of pipe: at Z = 1.0
+# and 5 sensors a side, 13 % of ordinary stretches showed a split and a fifth of all sensors were coloured on ordinary pipe;
+# at Z = 1.5 and 4 a side the same 2 bends show it, 2 % of ordinary stretches do and 6 % of the sensors are coloured.
 MIN_LIVE = 10               # fewer working sensors than this: no lean
 
 CLOSED, OPEN, QUIET, STOP, NODATA = 1, -1, 0, 2, 3      # NODATA: nothing to compare here (the tool stood still, or no rows)
@@ -164,14 +167,15 @@ class BendField:
 
     def best_near(self, metres, span=6.0, up_is_closed=True, z=Z):
         """The bin within `span` metres of `metres` where the sensors split closest to half and half:
-        (metres, closed, open, is it half and half)."""
+        (metres, closed, open, is it half and half).  A bin that is half and half wins over one that only has more sensors
+        moving."""
         nc, no = self.counts(up_is_closed, z)
         lo, hi = self.bin_of(metres - span), self.bin_of(metres + span) + 1
-        score = np.minimum(nc[lo:hi], no[lo:hi]) * 100 + nc[lo:hi] + no[lo:hi]
-        score = np.where(self.valid[lo:hi], score, -1)
-        j = lo + int(np.argmax(score))
-        return (self.metres_of_bin(j), int(nc[j]), int(no[j]),
-                bool(self.is_half(nc[j], no[j]) and self.valid[j]))
+        c, o, ok = nc[lo:hi], no[lo:hi], self.valid[lo:hi]
+        half = self.is_half(c, o) & ok
+        score = np.where(ok, np.minimum(c, o) * 100 + c + o, -1) + np.where(half, 100000, 0)
+        k = int(np.argmax(score))
+        return self.metres_of_bin(lo + k), int(c[k]), int(o[k]), bool(half[k])
 
     def lean_places(self, n=15, min_gap=20.0, skip=()):
         """The places where the sensors lean the most: [(metres, lean percent)], strongest first.  `skip` is a list of
