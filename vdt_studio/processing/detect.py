@@ -126,6 +126,7 @@ def weld_scan(S, rate=1500.0, move_range=100.0):
 
 PIPE_M = 12.0               # m: a normal pipe; 97 % of the pipes of the 26 in run are 11 to 12.5 m
 CLOSE_M = 8.0               # m: two bumps closer than this are not two welds (only 3 % of pipes are under 9 m)
+STILL_M = 2.0               # m: the odometer advances less than this within 30 s either side of a bump: the tool stands
 GAP_M = 17.0                # m: a gap this long between two welds probably has a weld in it that was not seen
 LOW_SCORE = 30.0            # score of a bump that is probably not a weld (hidden by default in the suggestions list)
 
@@ -165,6 +166,8 @@ def weld_candidates(counter, S, metres=None, rate=1500.0, ratio_min=4.5, merge_s
 
     With `metres` (the distance of every row, e.g. the odometer) the spacing is checked as well:
       - a bump less than CLOSE_M from a stronger one is kept but scored LOW_SCORE ("probably not a separate weld");
+      - a bump while the odometer shows the tool standing still (less than STILL_M in the 60 s around it) is scored LOW_SCORE
+        too: a knock or the tool shifting after a long stop, not a weld;
       - in a gap of GAP_M or more between two welds, the strongest peak (at least `fill_ratio`) near the places where the
         missing pipes would end is added: a normal weld when it is as strong as `ratio_min`, otherwise scored LOW_SCORE."""
     counter = np.asarray(counter)
@@ -197,9 +200,11 @@ def weld_candidates(counter, S, metres=None, rate=1500.0, ratio_min=4.5, merge_s
         if ratio[j] < ratio_min:
             score[j] = min(score[j], LOW_SCORE)
             low.add(j)
-    if metres is not None and len(kept) >= 2:
+    if metres is not None and len(kept) >= 1:
         m = np.maximum.accumulate(np.nan_to_num(np.asarray(metres, float), nan=0.0))
-        for j, why in _close_pairs(kept, score, m):
+        for j, why in _standing(kept, m, rate) + (_close_pairs(kept, score, m) if len(kept) >= 2 else []):
+            if j in note:
+                continue
             score[j] = min(score[j], LOW_SCORE)
             note[j] = why
             low.add(j)
@@ -234,6 +239,15 @@ def _fill_gaps(kept, ratio, moving, m, merge, fill_ratio):
                 continue
             add.append((j, f"fills a {g:.0f} m gap between two welds (expected a weld about every {g / k:.0f} m)"))
     return add
+
+
+def _standing(kept, m, rate):
+    """[(row, note)] for the bumps where the odometer shows the tool standing still (30 s either side)."""
+    out, w = [], int(round(30.0 * rate))
+    for j in kept:
+        if m[min(len(m) - 1, j + w)] - m[max(0, j - w)] < STILL_M:
+            out.append((j, "the odometer shows the tool standing still here: more likely a knock than a weld"))
+    return out
 
 
 def _close_pairs(kept, score, m):

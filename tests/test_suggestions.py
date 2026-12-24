@@ -58,6 +58,15 @@ def test_a_weak_bump_in_a_long_gap_is_suggested_as_a_guess():
     assert len(detect.weld_candidates(c, S, rate=RATE)) == 4                  # without a distance there is no spacing check
 
 
+def test_a_bump_while_the_odometer_shows_the_tool_standing_is_weak():
+    c, S, m = _data(welds=[(8, 600), (80, 600), (125, 600)], stand=[(50, 110)], secs=140)
+    out = detect.weld_candidates(c, S, metres=m, rate=RATE)
+    assert [round((x.start - 1000) / RATE) for x in out] == [8, 80, 125]
+    assert out[0].score == 100 and out[2].score == 100
+    assert out[1].score == detect.LOW_SCORE and "standing still" in out[1].info and "LOW" in out[1].info
+    assert detect.weld_candidates(c, S, rate=RATE)[1].score == 100                # no distance: no judgement
+
+
 def test_a_strong_bump_in_a_long_gap_is_a_normal_weld():
     c, S, m = _data(welds=[(8, 600), (16, 600), (24, 600), (32, 600), (48, 600)])
     out = detect.weld_candidates(c, S, metres=m, rate=RATE)
