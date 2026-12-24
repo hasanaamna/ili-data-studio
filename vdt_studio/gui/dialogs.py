@@ -661,7 +661,7 @@ class SuggestionsDialog(QDialog):
 
 
 class WeldRunDialog(QDialog):
-    """Looks for girth welds in every data log of the run (about 20 s) and keeps the list in `.cands`.
+    """Looks for girth welds in every data log of the run (about 10 s for 154 logs) and keeps the list in `.cands`.
 
     The search runs on a helper thread; Cancel waits for it to stop, so nothing else touches the run meanwhile."""
 

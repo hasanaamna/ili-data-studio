@@ -224,7 +224,7 @@ Nothing is marked until you press **Accept**. Three commands look for places to 
 
 - **Tools > Suggest bends** (Ctrl+B) lists the turns of the shown data. When the Tool motion data has been built (Tool motion tab, **Build**) they are the turns the IMU found along the odometer: a *bend* (the heading turns and stays turned), a *possible bend* (a turn near the limit of what the IMU can tell from noise) or a *gentle turn*. A jolt (the heading turns and comes back) and the start of the run are never suggested. Without the Tool motion data the turn rate of the shown data log is compared with its own usual level.
 - **Tools > Suggest girth welds (this data log)** (Ctrl+W) lists the places where nearly every working arm kicks at the same moment while the tool moves. Sensors marked NOT USED are left out; a dent that moves only a few arms is not a weld.
-- **Tools > Suggest girth welds (whole run)** (Ctrl+Shift+W) does the same for every data log (about 20 seconds, with a progress bar and **Cancel**).
+- **Tools > Suggest girth welds (whole run)** (Ctrl+Shift+W) does the same for every data log (about 10 seconds for the 154 data logs of the 26 in run, with a progress bar and **Cancel**).
 
 Welds that already have a girth weld mark are left out. With a distance (the odometer table of the Tool motion data) the spacing of the welds is checked as well: a bump less than 8 m from a stronger one is scored low ("probably not a separate weld", typical of a tool that sticks and shoots), so is a bump while the odometer shows the tool standing still (a knock, not a weld), and where two welds are 17 m or more apart a weaker bump near the places where the missing pipes would end is offered as a guess.
 
