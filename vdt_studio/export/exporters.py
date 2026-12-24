@@ -260,6 +260,21 @@ def export_pdf_report(run, store, path, title=None):
     except Exception as e:  # chart is optional
         el.append(Paragraph(f"(overview chart not drawn: {e})", ss["Normal"]))
 
+    turns = _imu_turns(run)
+    if turns:
+        el.append(PageBreak())
+        el.append(Paragraph("Turns found by the IMU along the odometer", ss["Heading2"]))
+        el.append(Paragraph(f"{len(turns)} turns of 3 deg or more. A bend stays turned; a jolt comes back; a turn right after a "
+                            "long stop may be the tool settling. The distance is the odometer of the Tool motion data.",
+                            ss["Normal"]))
+        el.append(Spacer(1, 3 * mm))
+        t = [["Distance m", "Data log", "Counter", "Verdict", "Turn deg", "Plane", "Width m", "Stopped before (s)", "Note"]]
+        for e in turns:
+            t.append([f"{e.metres:,.1f}", e.log, f"{e.counter:,}", e.verdict, f"{e.angle:+.1f}",
+                      "sideways" if e.plane == "yaw" else "up / down", f"{e.width:.0f}",
+                      f"{e.stop_s:.0f}" if e.stop_s else "", (e.note or "")[:70]])
+        el.append(_table(t, None))
+
     if store.marks:
         el.append(PageBreak())
         el.append(Paragraph("Features and bends", ss["Heading2"]))
@@ -293,6 +308,16 @@ def export_pdf_report(run, store, path, title=None):
     doc.build(el, onFirstPage=footer, onLaterPages=footer)
     write_info(os.path.dirname(path) or ".", run, "pdf report")
     return path
+
+
+def _imu_turns(run):
+    """The turns the IMU found along the odometer (model.events), in order of distance; [] when the Tool motion data of the run
+    has not been built or cannot be read."""
+    try:
+        from ..model.runmodel import RunModel
+        return sorted(RunModel.from_motion(run).bends, key=lambda e: e.metres)
+    except Exception:
+        return []
 
 
 def _table(rows, widths, header=True, small=False):

@@ -154,6 +154,26 @@ def test_marks_and_exports(run26, tmp_path):
     assert os.path.getsize(pdf) > 2000
 
 
+def test_the_pdf_report_lists_the_imu_turns_when_there_are_some(run26, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    st = MarkStore(run26.marks_path)
+    assert ex._imu_turns(run26) == []                                   # the Tool motion data is not built here: no section
+    turns = [SimpleNamespace(metres=300.5, log=2, counter=2500, plane="pitch", angle=-6.2, width=8.0, stop_s=0.0,
+                             verdict="bend", note="6.2 deg and it stays"),
+             SimpleNamespace(metres=120.0, log=1, counter=900, plane="yaw", angle=3.1, width=4.0, stop_s=45.0,
+                             verdict="jolt", note="comes back")]
+    monkeypatch.setattr("vdt_studio.model.runmodel.RunModel.from_motion", classmethod(lambda cls, run: SimpleNamespace(bends=turns)))
+    assert [e.metres for e in ex._imu_turns(run26)] == [120.0, 300.5]       # in order of distance
+    tables = []
+    real = ex._table
+    monkeypatch.setattr(ex, "_table", lambda rows, widths, **kw: (tables.append(rows), real(rows, widths, **kw))[1])
+    pdf = ex.export_pdf_report(run26, st, str(tmp_path / "R.pdf"))
+    assert os.path.getsize(pdf) > 2000
+    imu = [t for t in tables if t[0][:4] == ["Distance m", "Data log", "Counter", "Verdict"]][0]
+    assert imu[1][:7] == ["120.0", 1, "900", "jolt", "+3.1", "sideways", "4"] and imu[1][7] == "45"
+    assert imu[2][:7] == ["300.5", 2, "2,500", "bend", "-6.2", "up / down", "8"] and imu[2][7] == ""
+
+
 def test_pipebook_load(tmp_path):
     p = tmp_path / "pb.csv"
     p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")
