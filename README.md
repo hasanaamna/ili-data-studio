@@ -9,6 +9,9 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
   (500+ files / 50M+ rows on an 8 GB laptop).
 * Viewer: one data log per screen, Next/Prev, whole-run overview, zoom/pan, normal / amplified signal,
   red-dot anomalies, sensor repair for display, roll/pitch/yaw strip, pipe book lane + next-bend bar.
+* 2D bend view (panel at the right of the viewer, follows the pointer): all 30 working sensors on a ring, each against its
+  own level in the pipe before and after (closed / open / quiet), how often the half-and-half split occurs in the run, the
+  IMU turn nearest to the pointer, and lists that jump to the IMU bends and to the places where the sensors lean most.
 * Tool motion tab (View > Tool motion replay, Ctrl+2): how the tool moved log by log, in 2D and 3D. Speed from the
   odometer wheels, stops and "stuck and shoot" restarts, lurching, the all-sensor bumps and your weld marks, with a
   whole-run overview. Built once per run into `<run>/motion`; the run's own files are never changed. The same build
