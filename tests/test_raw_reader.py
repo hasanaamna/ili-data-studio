@@ -172,3 +172,26 @@ def test_the_sample_logs_are_read_whole_unless_they_have_corrupt_lines(tmp_path)
             whole += got is not None
             declined += got is None
     assert whole >= 3 and declined >= 1
+
+
+def test_the_overview_is_the_same_file_whatever_the_number_of_readers(tmp_path, monkeypatch):
+    """The overview is written while the next parts are read: the file must not depend on how many are read ahead."""
+    import hashlib
+    import make_sample_run
+    from vdt_studio.stitch.stitcher import stitch_run
+    from vdt_studio.storage import run as run_mod
+    src = tmp_path / "raw"
+    make_sample_run.make(str(src), "egp26", nfiles=5, rows=2500)
+    run = stitch_run(prof.load(Path(prof.__file__).parent / "builtin" / "egp26_raw.json"), str(src), str(tmp_path / "run"), workers=1)
+    path = os.path.join(run.dir, "overview.parquet")
+    md5 = lambda: hashlib.md5(open(path, "rb").read()).hexdigest()
+    first = md5()
+    got = pq.read_table(path)
+    assert got.num_rows == sum(len(range(0, f["rows"], 40)) for f in run.files) and got.column_names[0] == "COUNTER"
+    for readers in (1, 2, 7):
+        monkeypatch.setattr(run_mod, "OVERVIEW_READERS", readers)
+        seen = []
+        run.build_overview(progress=lambda i, n, m: seen.append(i))
+        assert md5() == first and seen == [0] and not os.path.exists(path + ".tmp")
+    c = got.column("COUNTER").to_numpy()
+    assert (c[1:] > c[:-1]).all()                                        # in the order of the run

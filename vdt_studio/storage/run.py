@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import bisect
 import collections
+import itertools
 import json
 import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -32,6 +34,7 @@ log = logging.getLogger("vdt.run")
 META = ("FILE_NO", "RAW_COUNTER", "FLAGS", "ODO_OK")
 CACHE_FRAMES = 4                 # data log frames kept for stepping back and forth ...
 CACHE_BYTES = 80 * 2**20         # ... as long as they do not hold more than this (the newest is always kept)
+OVERVIEW_READERS = 3             # parts read at the same time while the overview is written (the writer is the slow one)
 
 
 def use_system_memory_pool():
@@ -116,28 +119,44 @@ class Run:
         self.build_overview(progress)
         log.info("index rebuilt: %d files, %d rows", len(files), off)
 
+    def _overview_part(self, f, step, cols):
+        """The rows of one part that go into the overview (every step-th), with the global COUNTER first."""
+        t = pq.read_table(os.path.join(self.parts_dir, stitch_part(f["n"])))
+        t = t.take(pa.array(np.arange(0, t.num_rows, step)))
+        t = t.append_column("COUNTER", pa.array(t.column("RAW_COUNTER").to_numpy().astype(np.int64) + f["offset"]))
+        for c in cols:
+            if c not in t.column_names:
+                t = t.append_column(c, pa.array(np.full(t.num_rows, np.nan, np.float64)))
+        return t.select(["COUNTER"] + list(META) + cols)
+
     def build_overview(self, progress=None):
+        """Writes overview.parquet.  The next parts are read while the writer takes the one before (same file, same order)."""
         step = int(self.profile.run_opts.get("overview_step", 40) or 40)
         cols = [c for c in self.meta.get("columns", [])]
+        files = self.meta["files"]
         path = os.path.join(self.dir, "overview.parquet")
         tmp = path + ".tmp"
         writer = None
         try:
-            for i, f in enumerate(self.meta["files"]):
-                t = pq.read_table(os.path.join(self.parts_dir, stitch_part(f["n"])))
-                t = t.take(pa.array(np.arange(0, t.num_rows, step)))
-                t = t.append_column("COUNTER", pa.array(t.column("RAW_COUNTER").to_numpy().astype(np.int64) + f["offset"]))
-                for c in cols:
-                    if c not in t.column_names:
-                        t = t.append_column(c, pa.array(np.full(t.num_rows, np.nan, np.float64)))
-                t = t.select(["COUNTER"] + list(META) + cols)
-                if writer is None:
-                    writer = pq.ParquetWriter(tmp, t.schema, compression="zstd")
-                elif t.schema != writer.schema:
-                    t = t.cast(writer.schema)
-                writer.write_table(t)
-                if progress and i % 10 == 0:
-                    progress(i, len(self.meta["files"]), f"overview {f['n']}")
+            with ThreadPoolExecutor(max_workers=OVERVIEW_READERS, thread_name_prefix="overview") as readers:
+                todo = iter(files)
+                ahead = collections.deque((f, readers.submit(self._overview_part, f, step, cols))
+                                          for f in itertools.islice(todo, OVERVIEW_READERS + 1))
+                i = 0
+                while ahead:
+                    f, got = ahead.popleft()
+                    nxt = next(todo, None)
+                    if nxt is not None:
+                        ahead.append((nxt, readers.submit(self._overview_part, nxt, step, cols)))
+                    t = got.result()
+                    if writer is None:
+                        writer = pq.ParquetWriter(tmp, t.schema, compression="zstd")
+                    elif t.schema != writer.schema:
+                        t = t.cast(writer.schema)
+                    writer.write_table(t)
+                    if progress and i % 10 == 0:
+                        progress(i, len(files), f"overview {f['n']}")
+                    i += 1
         finally:
             if writer is not None:
                 writer.close()
