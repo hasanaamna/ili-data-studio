@@ -219,6 +219,83 @@ def test_the_viewer_keeps_the_medians_and_noise_while_the_numbers_drawn_stay_the
     w.close()
 
 
+def _frame_for_csv():
+    rng = np.random.default_rng(5)
+    n = 300
+    return pd.DataFrame({
+        "COUNTER": np.arange(n, dtype=np.int64) + 10**9,
+        "FILE_NO": np.full(n, 61, np.int32),
+        "S1": rng.integers(1000, 56000, n).astype(np.float64),                     # whole numbers: written as integers
+        "S2": rng.integers(0, 5, n).astype(np.float64),
+        "ROLL": rng.normal(0, 90, n).round(6),                                     # fractions: "%.10g"
+        "BIG": np.where(np.arange(n) % 7 == 0, 1.5e12, 123456789012.0),            # 10 digits or more: kept as float
+        "GAP": np.where(np.arange(n) % 5 == 0, np.nan, 3.0),                       # missing values: written empty
+        "NEG0": np.where(np.arange(n) % 3 == 0, -0.0, 2.0),                        # negative zero: "-0" as before
+        "INF": np.where(np.arange(n) % 11 == 0, np.inf, 1.0),
+        "TINY": np.where(np.arange(n) % 2 == 0, 1e-7, 3.14159265358979),
+        "ODO_STATUS": np.where(np.arange(n) % 9 == 0, "ODO NOT WORKING", "OK"),
+        "REMARKS": np.where(np.arange(n) % 4 == 0, "DATA MISSING: F1H1 F1H2; FILLED", ""),
+    })
+
+
+def test_whole_number_columns_are_written_as_integers_and_the_rest_stay_floats():
+    df = _frame_for_csv()
+    out = ex.whole_numbers_as_ints(df)
+    kinds = {c: out[c].dtype.kind for c in out.columns}
+    assert kinds["S1"] == "i" and kinds["S2"] == "i" and kinds["COUNTER"] == "i"
+    assert all(kinds[c] == "f" for c in ("ROLL", "BIG", "GAP", "NEG0", "INF", "TINY"))           # nothing that would read differently
+    assert np.array_equal(out["S1"].to_numpy(), df["S1"].to_numpy())
+    assert df["S1"].dtype.kind == "f"                                                              # the caller's frame is not changed
+
+
+def test_the_faster_csv_writer_writes_the_same_bytes_as_pandas(tmp_path):
+    df = _frame_for_csv()
+    fast = ex.whole_numbers_as_ints(df)
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    df.to_csv(a, index=False, float_format="%.10g")
+    ex.write_csv(fast, str(b))
+    assert a.read_bytes() == b.read_bytes()
+    # in pieces into one file, the header once (the single-file export)
+    c, d = tmp_path / "c.csv", tmp_path / "d.csv"
+    for i, part in enumerate((df.iloc[:100], df.iloc[100:220], df.iloc[220:])):
+        part.to_csv(c, mode="w" if i == 0 else "a", header=i == 0, index=False, float_format="%.10g")
+        ex.write_csv(ex.whole_numbers_as_ints(part), str(d), header=i == 0, append=i > 0)
+    assert c.read_bytes() == d.read_bytes()
+
+
+def test_the_csv_writer_falls_back_to_pandas_when_arrow_cannot_write_the_same_text(tmp_path):
+    base = _frame_for_csv().iloc[:40]
+    cases = {
+        "comma in a text": base.assign(REMARKS=["a,b" if i % 3 == 0 else "" for i in range(40)]),
+        "quote in a text": base.assign(REMARKS=['say "hi"' if i % 3 == 0 else "" for i in range(40)]),
+        "line break in a text": base.assign(REMARKS=["x\ny" if i % 3 == 0 else "" for i in range(40)]),
+        "a boolean column": base.assign(FLAG=[i % 2 == 0 for i in range(40)]),
+        "one column only": base[["REMARKS"]].assign(REMARKS=""),
+        "nothing to write": base.iloc[:0],
+        "missing text": base.assign(REMARKS=[None if i % 4 == 0 else "ok" for i in range(40)]),
+    }
+    for name, df in cases.items():
+        a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+        df.to_csv(a, index=False, float_format="%.10g")
+        ex.write_csv(df, str(b))
+        assert a.read_bytes() == b.read_bytes(), name
+
+
+def test_the_stitched_csv_export_is_the_same_text_as_the_plain_pandas_one(run26, tmp_path):
+    folder = tmp_path / "exp"
+    written = ex.export_stitched_csv(run26, str(folder), files=[2, 3], prefix="T")
+    dist = DistanceModel(run26)
+    for p, n in zip(written, (2, 3)):
+        expect = tmp_path / f"expect_{n}.csv"
+        ex.stitched_frame(run26, n, dist).to_csv(expect, index=False, float_format="%.10g")
+        assert open(p, "rb").read() == expect.read_bytes()
+    single = ex.export_stitched_csv(run26, str(tmp_path / "exp1"), files=[2, 3], single_file=True, prefix="T")
+    expect = tmp_path / "expect_single.csv"
+    for i, n in enumerate((2, 3)):
+        ex.stitched_frame(run26, n, dist).to_csv(expect, mode="w" if i == 0 else "a", header=i == 0, index=False, float_format="%.10g")
+    assert open(single[0], "rb").read() == expect.read_bytes()
+
+
 def test_bend_suggestion_and_clock():
     n = 20000
     yaw = np.where(np.arange(n) < 8000, 0, np.where(np.arange(n) > 11000, 25, (np.arange(n) - 8000) / 3000 * 25))
