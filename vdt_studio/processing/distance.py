@@ -1,8 +1,11 @@
 """Distance along the pipe.
 
-Three methods, chosen per run (Tools > Distance calibration):
+Four methods, chosen per run (Tools > Distance calibration):
   odometer : (odometer value - value at launcher) x scale, from a profile
              distance column (e.g. Oddometer_count_1 x 61.25 mm) or the max of all wheels
+  table    : the odometer distance table of the Tool motion build (<run>/motion/odo.npz): the fastest wheel,
+             counted only while the sensor arms move.  This is the one odometer the Run map, the data viewer's
+             pointer readout and the marks table all use.  Chosen automatically when nothing was chosen yet.
   anchors  : distance interpolated linearly by COUNTER between anchors
              (launcher = 0 m, bends / welds matched to the pipebook, receiver = end)
   none     : no distance (charts use COUNTER)
@@ -14,17 +17,34 @@ from __future__ import annotations
 import numpy as np
 
 MAX_OF_WHEELS = "MAX_OF_WHEELS"
+TABLE = "table"
 
 
 class DistanceModel:
     def __init__(self, run):
         self.run = run
         cfg = run.get("distance", {}) or {}
-        self.method = cfg.get("method", "none")
+        self.method = cfg.get("method")                    # None: never chosen
         self.odo_choice = cfg.get("odo_choice") or run.profile.odometer.get("default") or MAX_OF_WHEELS
         self.anchors = sorted([(int(c), float(m)) for c, m in cfg.get("anchors", [])])
         self.extrapolate = cfg.get("extrapolate", True)
         self._launch_vals = None
+        self._table = None
+        if self.method is None:                            # nothing chosen yet: use the odometer table when there is one
+            self.method = TABLE if self.table() is not None else "none"
+
+    # ------------------------------------------------------------------ the odometer table
+    def table(self):
+        """The Tool motion build's odometer distance table (OdoTable), or None when it has not been built."""
+        if self._table is None:
+            from ..motion import builder
+            self._table = builder.load_odo(self.run.dir) or False
+        return self._table or None
+
+    def reload_table(self):
+        """Read the table again (after the Tool motion data was rebuilt)."""
+        self._table = None
+        return self.table()
 
     # ------------------------------------------------------------------ config
     def save(self):
@@ -38,6 +58,8 @@ class DistanceModel:
             return len(self.anchors) >= 2
         if self.method == "odometer":
             return bool(self.odo_columns())
+        if self.method == TABLE:
+            return self.table() is not None
         return False
 
     def odo_columns(self):
@@ -117,11 +139,15 @@ class DistanceModel:
             return self.odometer_mm(df) / 1000.0
         if self.method == "anchors":
             return self.anchors_m(df["COUNTER"].to_numpy())
+        if self.method == TABLE and self.table() is not None:
+            return np.asarray(self.table().at(df["COUNTER"].to_numpy()), float)
         return np.full(len(df), np.nan)
 
     def at_counter(self, counter):
         if self.method == "anchors":
             return float(self.anchors_m([counter])[0])
+        if self.method == TABLE and self.table() is not None:
+            return float(self.table().at(counter))
         if self.method == "odometer":
             n, rc = self.run.locate(counter)
             df = self.run.load_file(n, self.needed_columns())
@@ -130,6 +156,8 @@ class DistanceModel:
         return float("nan")
 
     def describe(self):
+        if self.method == TABLE and self.table() is not None:
+            return f"odometer table ({self.table().total:,.1f} m)"
         if self.method == "odometer":
             return f"odometer ({self.odo_choice})"
         if self.method == "anchors":

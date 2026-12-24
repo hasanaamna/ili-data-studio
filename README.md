@@ -12,7 +12,12 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
 * 2D bend view (panel at the right of the viewer, follows the pointer): all 30 working sensors on a ring, each against its
   own level in the pipe before and after (closed / open / quiet), how often the half-and-half split occurs in the run, the
   IMU turn nearest to the pointer, and lists that jump to the IMU bends and to the places where the sensors lean most.
-* Tool motion tab (View > Tool motion replay, Ctrl+2): how the tool moved log by log, in 2D and 3D. Speed from the
+* Run map tab (View > Run map, Ctrl+1): the whole run by odometer distance on one screen: speed, how far the heading turned,
+  all-sensor bumps, weld marks (coloured by their distance to the previous mark), turns found from yaw / pitch along the
+  odometer (bend, possible bend, jolt, after a long stop), pipe book bends moved by a fitted scale, and stops. Click a row or
+  double-click the map to open that place in the data viewer. One odometer table for the Run map, the pointer readout, the
+  marks table and the exports.
+* Tool motion tab (View > Tool motion replay, Ctrl+3): how the tool moved log by log, in 2D and 3D. Speed from the
   odometer wheels, stops and "stuck and shoot" restarts, lurching, the all-sensor bumps and your weld marks, with a
   whole-run overview. Built once per run into `<run>/motion`; the run's own files are never changed. The same build
   writes the odometer distance of every row, which the viewer shows next to the mouse pointer (`odo 660.18 m`).
@@ -34,7 +39,8 @@ vdt_studio/
   processing/ distance.py, sensors.py (repair, amplify, anomalies), detect.py (bend / weld suggestions, clock)
   features/   marks.py, pipebook.py
   export/     exporters.py (CSV, PDF)
-  gui/        main_window.py, viewer.py, motion_tab.py, dialogs.py, workers.py
+  gui/        main_window.py, viewer.py, runmap_tab.py, motion_tab.py, dialogs.py, workers.py
+  model/      runmodel.py (the run as one model: odometer, heading, bumps), events.py (turns, stops, weld spacing, pipe book fit)
   motion/     builder.py (tool motion data of a run), server.py (local read-only page server)
   resources/  manual/ (built-in help), motion/index.html (the 2D / 3D replay page)
   cli.py, app.py, logsetup.py

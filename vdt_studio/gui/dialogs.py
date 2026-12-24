@@ -445,18 +445,21 @@ class DistanceDialog(QDialog):
         gl = QVBoxLayout(g)
         self.rb_none = QRadioButton("None (charts use COUNTER)")
         self.rb_odo = QRadioButton("Odometer: (value - value at launcher) x mm per count")
+        self.rb_table = QRadioButton("Odometer table of the Tool motion build (fastest wheel, only while the arms move)")
+        self.rb_table.setEnabled(dist.table() is not None)
         self.rb_anch = QRadioButton("Anchors: launcher = 0 m, bends / welds matched to the pipe book, linear by counter")
         self.cmb_odo = QComboBox()
         self.cmb_odo.addItems(dist.odo_choices() or ["(this profile has no odometer distance columns)"])
         if dist.odo_choice in dist.odo_choices():
             self.cmb_odo.setCurrentText(dist.odo_choice)
         self.rb_odo.setEnabled(bool(dist.odo_choices()))
-        for w in (self.rb_none, self.rb_odo):
+        for w in (self.rb_none, self.rb_table, self.rb_odo):
             gl.addWidget(w)
         r = QHBoxLayout(); r.addSpacing(24); r.addWidget(QLabel("Odometer column:")); r.addWidget(self.cmb_odo, 1)
         gl.addLayout(r)
         gl.addWidget(self.rb_anch)
-        {"none": self.rb_none, "odometer": self.rb_odo, "anchors": self.rb_anch}.get(dist.method, self.rb_none).setChecked(True)
+        {"none": self.rb_none, "table": self.rb_table, "odometer": self.rb_odo,
+         "anchors": self.rb_anch}.get(dist.method, self.rb_none).setChecked(True)
         lay.addWidget(g)
         f = QFormLayout()
         lc = run.launcher_counter()
@@ -535,7 +538,8 @@ class DistanceDialog(QDialog):
             self.tbl.removeRow(r)
 
     def _save(self):
-        self.dist.method = "odometer" if self.rb_odo.isChecked() else ("anchors" if self.rb_anch.isChecked() else "none")
+        self.dist.method = ("odometer" if self.rb_odo.isChecked() else "table" if self.rb_table.isChecked()
+                            else "anchors" if self.rb_anch.isChecked() else "none")
         if self.rb_odo.isChecked():
             self.dist.odo_choice = self.cmb_odo.currentText()
         self.dist.anchors = sorted({c: m for c, m, _ in self._rows()}.items())

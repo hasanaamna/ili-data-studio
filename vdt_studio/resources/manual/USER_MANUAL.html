@@ -26,6 +26,11 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 <td>a run folder with the stitched data</td>
 </tr>
 <tr>
+<td>See the whole run</td>
+<td>main window, tab Run map</td>
+<td>the whole run by odometer distance: speed, turns of the heading, all-sensor bumps, weld marks, bends found, pipe book bends and stops on one screen</td>
+</tr>
+<tr>
 <td>View the data</td>
 <td>main window</td>
 <td>one data log (one raw file, about 60 s) per screen, or the whole run</td>
@@ -260,8 +265,39 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 </tbody>
 </table>
 <p><p><img src="img/02_viewer_amplified.png" width="900"><br><i>Amplified signal with anomaly dots</i></p></p>
+<h3>5.0 Run map (the whole run on one screen)</h3>
+<p>The first tab, <strong>Run map</strong> (View &gt; Run map, <strong>Ctrl+1</strong>), shows the whole run along the odometer distance, so a turn, a weld mark and a pipe book bend that are at the same place line up. It reads what the Tool motion build wrote (chapter 5.1): if that has not been built, the tab says so.</p>
+<table>
+<thead>
+<tr>
+<th>Lane</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Speed</td>
+<td>average speed over every 5 m; a dip is a stop or slow running. The grey lines name every tenth data log.</td>
+</tr>
+<tr>
+<td>Turn within 12 m</td>
+<td>how far the tool turned sideways (blue) and up / down (orange) within 12 m around each point. Dashed lines: 6 degrees.</td>
+</tr>
+<tr>
+<td>All-sensor bump</td>
+<td>the strongest bump of all live sensors together in every metre (what a girth weld looks like); dashed line: the detector threshold.</td>
+</tr>
+<tr>
+<td>Features</td>
+<td>your weld marks as ticks (green = one pipe from the previous mark, orange = 8 to 10 m or 14 to 18 m, red = closer than 8 m; a pink bar = 18 m or more since the previous mark, so a joint was probably missed), the turns found (dots: green = bend, yellow = possible bend, purple = after a long stop, grey = jolt or gentle), your own bend marks (black diamonds), the pipe book bends (blue bands) and the stops of 30 s or more (grey squares, labelled from 5 minutes).</td>
+</tr>
+</tbody>
+</table>
+<p>How the turns are found: the heading comes from the yaw (sideways) and pitch (up / down) of the orientation sensor along the odometer, not from the sensors and not from roll. A turn is the difference between the median heading over 4, 8, 12 or 24 m after a point and the same before it. It is listed from 3 degrees. <strong>Bend</strong>: 6 degrees or more and the heading stays turned 40 to 70 m on. <strong>Possible bend</strong>: 4 to 6 degrees (the angle is only known to about 1 degree, so these are not decided). <strong>Jolt</strong>: the heading comes back, or a turn the other way follows within 25 m. <strong>After a long stop</strong>: it follows an unbroken stop of 2 minutes or more within 20 m before it: a stuck tool shooting through a bend, or a sensor restarting; check it by hand. <strong>Run start</strong>: the first 10 m. Roll is not used: it says how the tool turns about its own axis, not where the pipe goes.</p>
+<p>Mouse and keys: the wheel zooms along the line, drag moves, <strong>double-click</strong> opens that place in the Data viewer. The list on the right holds the turns, the stops or the weld spacings to check: click a row to centre the map there, double-click to open it in the Data viewer. <strong>Go to</strong> takes odometer metres. The check boxes hide and show the groups in the features lane.</p>
+<p>Pipe book: <strong>Load pipe book...</strong> reads the team's pipe tally too (columns Features, Datalogs, width, Oddo, degree). The odometer reads a little short of the pipe book, so the pipe book bends are moved by the <strong>Pipe book scale</strong> (odometer metres per pipe book metre). <strong>Fit</strong> looks for the scale that puts the pipe book bends closest to the turns found and says how many of them are then within 15 m of a turn. With only a handful of pipe book bends in a run this is a plausibility check, not a calibration: use anchors (chapter 7) for that. The Run map always draws the pipe book with this scale. The Data viewer, the marks table and Auto-match use it only while the distance method is the odometer table; with anchors or an odometer column the pipe book keeps its own metres there.</p>
 <h3>5.1 Tool motion (2D / 3D)</h3>
-<p>The second tab of the main window, <strong>Tool motion (2D / 3D)</strong> (View &gt; Tool motion replay, <strong>Ctrl+2</strong>; <strong>Ctrl+1</strong> goes back to the Data viewer), shows how the tool moved through the pipe, log by log, and how its speed relates to the bumps that appear on all sensors at once and to your weld marks.</p>
+<p>The third tab of the main window, <strong>Tool motion (2D / 3D)</strong> (View &gt; Tool motion replay, <strong>Ctrl+3</strong>; <strong>Ctrl+1</strong> is the Run map and <strong>Ctrl+2</strong> the Data viewer), shows how the tool moved through the pipe, log by log, and how its speed relates to the bumps that appear on all sensors at once and to your weld marks.</p>
 <ol>
 <li>First time for a run: press <strong>Build tool motion data</strong>. The Studio reads every data log once (about a minute for 150 logs) and keeps the result in the run's <code>motion</code> folder. The run's own files and <code>marks.json</code> are not changed.</li>
 <li>Speed comes from the four odometer wheels. If the run has the wheel counters as columns (the CSV export profile) they are read from the run. For raw MCU runs the Studio asks for the folder that holds the <code>DataLogs-N.csv</code> copies (columns ODDO1 to ODDO4) and remembers it.</li>
@@ -299,6 +335,7 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 <ul>
 <li>a bend list (<code>EGP26_PIPEBOOK_BENDS.csv</code>: PIPEBOOK_BEND_NO, BEND_TYPE, START_DIST_M, END_DIST_M ...),</li>
 <li>a pipe tally (<code>EGP26_PIPEBOOK.csv</code>: PIPE_SEQ, UPSTREAM_WELD_ID, DIST_FROM_START_M, PIPE_LENGTH_M, BEND_TYPE ...),</li>
+<li>the team's pipe tally (<code>UPDATED_PIPEBOOK.csv</code>: Features, Datalogs, width, Oddo, degree; one row per pipe, <code>Oddo</code> is the distance at the pipe's downstream end, <code>bend</code> in Features and the angle as written, for example <code>10°</code> or <code>7°30</code>),</li>
 <li>or any CSV with NAME and DIST_M columns (and optional KIND).</li>
 </ul>
 <p>Then enter where the launcher is in pipe book metres (0 if the pipe book starts at the launcher). The pipe book is copied into the run folder. Once distance is set up, the lane above the chart shows pipe book bends (purple bands) and welds (ticks), and the yellow bar shows the <strong>next pipe book bend and the distance ahead</strong> of the view centre.</p>
@@ -306,6 +343,7 @@ pre{padding:8px;white-space:pre-wrap}img{max-width:100%;border:1px solid #bbb}</
 <p><strong>Tools &gt; Distance calibration</strong> (Ctrl+D):</p>
 <p><p><img src="img/04_distance_dialog.png" width="900"><br><i>Distance calibration</i></p></p>
 <ul>
+<li><strong>Odometer table of the Tool motion build</strong>: the one odometer the Run map, the pointer readout and the marks table use (fastest wheel, counted only while the sensor arms move, from <code>motion/odo.npz</code>). It is chosen automatically when a run has nothing chosen yet and the table exists. Distance in the marks table, on the chart axis and in the exports then comes from it.</li>
 <li><strong>Odometer</strong>: distance = (odometer value - value at the launcher) x mm per count, from one wheel or the maximum of all wheels. Use it where the odometer works (for example the 105-column CSV export with Oddometer_count_1..4).</li>
 <li><strong>Anchors</strong>: the launcher is 0 m and every mark with a pipe book distance (PB m) is an anchor. Distance between anchors is interpolated linearly by counter (constant speed between anchors). Use it where the odometer did not work.</li>
 <li><strong>None</strong>: the charts use COUNTER.</li>
@@ -516,8 +554,8 @@ VDT_ILI_Studio_CLI.exe --cli export &quot;E:\Run\EGP26_RUN&quot; --out &quot;E:\
 <td>chart only / full screen</td>
 </tr>
 <tr>
-<td>Ctrl+1 / Ctrl+2</td>
-<td>Data viewer tab / Tool motion (2D / 3D) tab</td>
+<td>Ctrl+1 / Ctrl+2 / Ctrl+3</td>
+<td>Run map tab / Data viewer tab / Tool motion (2D / 3D) tab</td>
 </tr>
 <tr>
 <td>F1</td>
