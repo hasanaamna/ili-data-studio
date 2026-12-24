@@ -16,8 +16,6 @@ bins of the run it says how unusual the picture is.
 """
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
 import pandas as pd
 
@@ -50,13 +48,16 @@ def bin_medians(X, b, nb):
     ends = np.searchsorted(b, np.arange(nb), side="right")
     M = np.full((nb, X.shape[1]), np.nan, np.float32)
     has_nan = bool(np.isnan(X).any())
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)                 # a bin without a value in a sensor is NaN, not a warning
-        for i in range(nb):
-            s, e = starts[i], ends[i]
-            if e > s:
-                v = X[s:e].astype(np.float64)
-                M[i] = np.nanmedian(v, axis=0) if has_nan else np.median(v, axis=0)
+    for i in range(nb):
+        s, e = starts[i], ends[i]
+        if e > s:
+            v = X[s:e].astype(np.float64)
+            if not has_nan:
+                M[i] = np.median(v, axis=0)
+                continue
+            ok = ~np.isnan(v).all(axis=0)                                # a sensor without a value in the bin stays NaN
+            if ok.any():
+                M[i, ok] = np.nanmedian(v[:, ok], axis=0)
     return M
 
 
@@ -91,7 +92,8 @@ class BendField:
             inside_med = M.rolling(2 * wi + 1, center=True, min_periods=max(3, wi)).median().to_numpy()
             left = M.rolling(ln, min_periods=max(8, ln // 4)).median().shift(a0).to_numpy()
             right = M.iloc[::-1].rolling(ln, min_periods=max(8, ln // 4)).median().shift(a0).iloc[::-1].to_numpy()
-            base = np.nanmean(np.stack([left, right]), axis=0)
+            both = np.stack([left, right])
+            base = np.nansum(both, axis=0) / np.sum(~np.isnan(both), axis=0)       # = nanmean; NaN where neither side has a level
             dev = inside_med - base
             absdev = pd.DataFrame(np.abs(M.to_numpy() - base))
             noise = 1.4826 * absdev.rolling(2 * a1 + 1, center=True, min_periods=a1 // 2).median().to_numpy()

@@ -1,5 +1,6 @@
 import json
 import os
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -332,7 +333,10 @@ def test_the_median_of_a_big_frame_is_taken_a_few_columns_at_a_time_with_the_sam
             got = sensors.fast_nanmedian(np.asfortranarray(a), axis=0)
     assert got.shape == expect.shape and np.array_equal(got, expect, equal_nan=True)
     small = a[:100]                                                               # below the limit: the plain call
-    assert np.array_equal(sensors.fast_nanmedian(small, axis=0), np.nanmedian(small, axis=0), equal_nan=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")                                           # numpy's own call warns about the empty sensor
+        want = np.nanmedian(small, axis=0)
+    assert np.array_equal(sensors.fast_nanmedian(small, axis=0), want, equal_nan=True)
 
 
 def test_the_run_keeps_only_a_few_frames_and_a_job_over_all_logs_keeps_none(run26, monkeypatch):

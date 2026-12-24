@@ -33,27 +33,35 @@ def fast_nanmedian(a, axis=None):
         for j in range(0, a.shape[1], 6):
             out[j:j + 6] = fast_nanmedian(a[:, j:j + 6], axis=0)
         return out
-    if not np.isnan(a).any():
+    nan = np.isnan(a)
+    if not nan.any():
         return np.median(a, axis=axis)
-    with np.errstate(all="ignore"):
-        return np.nanmedian(a, axis=axis)
+    if a.ndim == 2 and axis == 0:                              # a sensor without any value is NaN, without numpy's warning
+        out = np.full(a.shape[1], np.nan)
+        ok = ~nan.all(axis=0)
+        if ok.any():
+            out[ok] = np.nanmedian(a[:, ok], axis=0)
+        return out
+    if nan.all():
+        return np.nan if axis is None or a.ndim == 1 else np.full(np.delete(a.shape, axis), np.nan)
+    return np.nanmedian(a, axis=axis)
 
 
 def classify(S, unused, block=BLOCK, gmin=None, gmax=None):
     """Health code per sensor and block (sensors x blocks)."""
     n, ns = S.shape
     nb = max(1, (n + block - 1) // block)
-    with np.errstate(all="ignore"):
-        gmin = np.nanmin(S) if gmin is None else gmin
-        gmax = np.nanmax(S) if gmax is None else gmax
+    with np.errstate(all="ignore"):                            # fmin/fmax skip NaN like nanmin/nanmax, without their warning
+        gmin = np.fmin.reduce(S, axis=None) if gmin is None else gmin
+        gmax = np.fmax.reduce(S, axis=None) if gmax is None else gmax
     code = np.zeros((ns, nb), np.uint8)
     for b in range(nb):
         blk = S[b * block:(b + 1) * block]
         cnt = np.sum(~np.isnan(blk), axis=0)
         with np.errstate(all="ignore"):
-            lo = np.nanmin(blk, axis=0)
-            hi = np.nanmax(blk, axis=0)
-            mean = np.nanmean(blk, axis=0)
+            lo = np.fmin.reduce(blk, axis=0)
+            hi = np.fmax.reduce(blk, axis=0)
+            mean = np.nansum(blk, axis=0) / cnt                # a block without a value: NaN
         for k in range(ns):
             if unused[k]:
                 code[k, b] = 6
