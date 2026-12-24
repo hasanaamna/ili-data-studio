@@ -21,6 +21,8 @@ from ..processing.bendfield import CLOSED, INSIDE, NODATA, OPEN, QUIET, REF, STO
 
 log = logging.getLogger("vdt.bendring")
 C_CLOSED, C_OPEN, C_QUIET = "#d95f02", "#1b6ca8", "#8a8a8a"
+STATE_WORDS = {CLOSED: "pressed closed", OPEN: "open outwards", QUIET: "quiet", STOP: "on its end stop",
+               NODATA: "no value to compare here"}
 IMU_NEAR = 25.0          # metres: an IMU event this close to the pointer is named in the readout
 SKIP_STOP_S = 300.0      # after a stop this long the sensors are not themselves for a while: left out of the lean list
 PLANES = {"yaw": "sideways", "pitch": "up or down"}
@@ -201,7 +203,15 @@ class BendRing(QFrame):
         self.c_closed = pg.PlotCurveItem(pen=pg.mkPen(C_CLOSED, width=5), connect="pairs")
         self.c_open = pg.PlotCurveItem(pen=pg.mkPen(C_OPEN, width=5), connect="pairs")
         self.arrow = pg.PlotCurveItem(pen=pg.mkPen("#222", width=3), connect="finite")
-        self.dots = pg.ScatterPlotItem(size=9, hoverable=True, tip=lambda x, y, data: data)
+        # One brush and pen per state, made once: pyqtgraph caches a dot's picture by the identity of its pen and brush, so new
+        # ones on every update meant 30 dots painted again each time (4 ms a pointer step, 1 ms now).
+        self._styles = {CLOSED: (pg.mkBrush(C_CLOSED), pg.mkPen("#fff", width=0.5)),
+                        OPEN: (pg.mkBrush(C_OPEN), pg.mkPen("#fff", width=0.5)),
+                        QUIET: (pg.mkBrush(C_QUIET), pg.mkPen("#fff", width=0.5)),
+                        STOP: (pg.mkBrush("w"), pg.mkPen("#777", width=1.5)),
+                        NODATA: (pg.mkBrush("w"), pg.mkPen("#d0d0d0", width=1.5))}
+        self._tipinfo = None
+        self.dots = pg.ScatterPlotItem(size=9, hoverable=True, tip=self._tip)
         self.unused = pg.ScatterPlotItem(size=3, pen=None, brush=pg.mkBrush("#c8c8c8"))
         for it in (self.unused, self.c_closed, self.c_open, self.arrow, self.dots):
             p.addItem(it)
@@ -238,12 +248,13 @@ class BendRing(QFrame):
         for c in (self.c_closed, self.c_open, self.arrow):
             c.setData([], [])
         self.dots.setData(x=np.sin(a), y=np.cos(a), data=[f"{nm}  (ring slot {sl})" for nm, sl in zip(m.used, slot)],
-                          brush=[pg.mkBrush(C_QUIET)] * len(slot), pen=[pg.mkPen("#fff", width=0.5)] * len(slot), size=9)
+                          brush=[self._styles[QUIET][0]] * len(slot), pen=[self._styles[QUIET][1]] * len(slot), size=9)
 
     def clear(self, text):
         self.lbl.setText(text)
         self.last = {}
         self._bin = None
+        self._tipinfo = None
         for c in (self.c_closed, self.c_open, self.arrow):
             c.setData([], [])
         self.dots.setData([], [])
@@ -332,19 +343,9 @@ class BendRing(QFrame):
         cl, op = st == CLOSED, st == OPEN
         self.c_closed.setData(*_bar_segments(1.0, 1.0 - length[cl], s[cl], c[cl])) if cl.any() else self.c_closed.setData([], [])
         self.c_open.setData(*_bar_segments(1.0, 1.0 + length[op], s[op], c[op])) if op.any() else self.c_open.setData([], [])
-        brush, pen, tips = [], [], []
-        words = {CLOSED: "pressed closed", OPEN: "open outwards", QUIET: "quiet", STOP: "on its end stop",
-                 NODATA: "no value to compare here"}
-        for k in range(len(st)):
-            if st[k] == STOP:
-                brush.append(pg.mkBrush("w")); pen.append(pg.mkPen("#777", width=1.5))
-            elif st[k] == NODATA:
-                brush.append(pg.mkBrush("w")); pen.append(pg.mkPen("#d0d0d0", width=1.5))
-            else:
-                col = {CLOSED: C_CLOSED, OPEN: C_OPEN, QUIET: C_QUIET}[st[k]]
-                brush.append(pg.mkBrush(col)); pen.append(pg.mkPen("#fff", width=0.5))
-            tips.append(f"{m.used[k]}  (ring slot {slot[k]})\n{words[st[k]]}\ndeviation {dev[k]:+,.0f} counts (usual scatter {f.noise[i, k]:,.0f})")
-        self.dots.setData(x=s, y=c, data=tips, brush=brush, pen=pen, size=9)
+        self._tipinfo = (st, dev, f.noise[i], slot)                      # the hover text is made when a dot is hovered
+        self.dots.setData(x=s, y=c, data=list(range(len(st))), brush=[self._styles[int(v)][0] for v in st],
+                          pen=[self._styles[int(v)][1] for v in st], size=9)
         # the lean arrow: the side of the ring whose arms are pressed in the most
         lean = f.lean[i]
         v = f.lean_vector(i, self.up_closed)
@@ -358,6 +359,20 @@ class BendRing(QFrame):
         else:
             self.arrow.setData([], [])
         self._readout(i, st, lean)
+
+    def _tip(self, x, y, data):
+        """Hover text of a dot: a text (the resting picture) or the index of a sensor of the picture drawn last."""
+        if isinstance(data, str) or self._tipinfo is None or self.model is None:
+            return data if isinstance(data, str) else ""
+        st, dev, noise, slot = self._tipinfo
+        try:
+            k = int(data)
+        except (TypeError, ValueError):
+            return ""
+        if not 0 <= k < len(st) or k >= len(self.model.used):
+            return ""
+        return (f"{self.model.used[k]}  (ring slot {slot[k]})\n{STATE_WORDS[int(st[k])]}\n"
+                f"deviation {dev[k]:+,.0f} counts (usual scatter {noise[k]:,.0f})")
 
     def _readout(self, i, st, lean):
         m, f = self.model, self.model.field

@@ -134,6 +134,28 @@ def test_the_panel_follows_the_pointer_and_lists_places():
     assert r.lbl.text() == "nothing" and not r.cmb_imu.isVisible()
 
 
+def test_the_dots_share_one_pen_and_brush_per_state_and_say_their_state_when_hovered():
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from vdt_studio.gui.bendring import BendRing, STATE_WORDS
+    r = BendRing()
+    r.show()
+    r.set_model(_model(_field()))
+    r.show_metres(406.0)
+    pens, brushes = r.dots.data["pen"], r.dots.data["brush"]
+    assert len(pens) == len(r.model.used)
+    assert len({id(p) for p in pens}) <= 5 and len({id(b) for b in brushes}) <= 5      # not one new pen and brush per dot
+    st, dev, noise, slot = r._tipinfo
+    k_closed = int(np.nonzero(st == CLOSED)[0][0])
+    tip = r._tip(0, 0, k_closed)
+    assert tip.startswith(f"{r.model.used[k_closed]}  (ring slot {slot[k_closed]})") and STATE_WORDS[CLOSED] in tip
+    assert f"deviation {dev[k_closed]:+,.0f} counts" in tip
+    assert r._tip(0, 0, "F1H1  (ring slot 0)") == "F1H1  (ring slot 0)"             # the resting picture keeps its own texts
+    assert r._tip(0, 0, None) == "" and r._tip(0, 0, 999) == ""                      # never an error from a hover
+    r.clear("nothing")
+    assert r._tip(0, 0, 0) == ""
+
+
 def test_the_panel_says_why_it_cannot_be_built():
     from vdt_studio.gui.bendring import RingUnavailable, build_model
     import pandas as pd
