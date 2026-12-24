@@ -16,6 +16,8 @@ bins of the run it says how unusual the picture is.
 """
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -35,6 +37,27 @@ SHARE = 0.4                 # ... and each side at least this share of the senso
 MIN_LIVE = 10               # fewer working sensors than this: no lean
 
 CLOSED, OPEN, QUIET, STOP, NODATA = 1, -1, 0, 2, 3      # NODATA: nothing to compare here (the tool stood still, or no rows)
+
+
+def bin_medians(X, b, nb):
+    """Median of every column of X over the rows of each bin (rows x sensors -> bins x sensors, float32, NaN for an empty bin).
+
+    The same numbers as pd.DataFrame(X).groupby(b).median().reindex(range(nb)), which needs 216 MB of working space for the
+    26 in run's overview (this needs 65 MB).  b must not decrease along the rows (distance only grows), so the rows of a bin
+    follow one another."""
+    X = np.asarray(X)
+    starts = np.searchsorted(b, np.arange(nb), side="left")
+    ends = np.searchsorted(b, np.arange(nb), side="right")
+    M = np.full((nb, X.shape[1]), np.nan, np.float32)
+    has_nan = bool(np.isnan(X).any())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)                 # a bin without a value in a sensor is NaN, not a warning
+        for i in range(nb):
+            s, e = starts[i], ends[i]
+            if e > s:
+                v = X[s:e].astype(np.float64)
+                M[i] = np.nanmedian(v, axis=0) if has_nan else np.median(v, axis=0)
+    return M
 
 
 class BendField:
@@ -59,7 +82,7 @@ class BendField:
         b = np.minimum((m / self.step).astype(np.int64), nb - 1)
         self.rows = np.bincount(b, minlength=nb)
         self.dwell = self.rows * float(step_s)                                           # seconds spent in the bin
-        M = pd.DataFrame(X).groupby(b).median().reindex(range(nb))
+        M = pd.DataFrame(bin_medians(X, b, nb))
         M = M.mask(pd.Series(self.rows < MIN_ROWS, index=M.index), axis=0)               # too few rows for a level
         wi = max(1, int(round(self.inside / self.step)))
         a0, a1 = int(round(self.ref[0] / self.step)), int(round(self.ref[1] / self.step))

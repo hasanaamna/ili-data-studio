@@ -156,6 +156,25 @@ def test_the_dots_share_one_pen_and_brush_per_state_and_say_their_state_when_hov
     assert r._tip(0, 0, 0) == ""
 
 
+@pytest.mark.parametrize("with_nan", [False, True])
+def test_the_bin_medians_are_the_same_numbers_as_the_pandas_groupby_median(with_nan):
+    import pandas as pd
+    from vdt_studio.processing.bendfield import bin_medians
+    rng = np.random.default_rng(8)
+    n, k, nb = 4000, 7, 60
+    b = np.sort(rng.integers(0, nb, n))
+    b = b[(b != 5) & (b != 17) & (b != 59)]                                   # bins without a row stay NaN
+    X = rng.integers(1000, 4000, (len(b), k)).astype(np.float32)
+    X[::3] += 0.5                                                              # halves: the mean of two middle values is exact
+    if with_nan:
+        X[rng.random(X.shape) < 0.05] = np.nan
+        X[b == 9, 2] = np.nan                                                  # a whole bin of one sensor without a value
+    old = pd.DataFrame(X).groupby(b).median().reindex(range(nb)).to_numpy()
+    new = bin_medians(X, b, nb)
+    assert new.dtype == np.float32 and old.dtype == np.float32
+    assert np.array_equal(new, old, equal_nan=True) and np.isnan(new[5]).all() and np.isnan(new[17]).all()
+
+
 def test_the_panel_says_why_it_cannot_be_built():
     from vdt_studio.gui.bendring import RingUnavailable, build_model
     import pandas as pd
