@@ -317,6 +317,15 @@ def test_the_stitched_csv_export_is_the_same_text_as_the_plain_pandas_one(run26,
     assert open(single[0], "rb").read() == expect.read_bytes()
 
 
+def test_arrow_reads_with_the_system_allocator():
+    import pyarrow as pa
+    from vdt_studio.storage import run as runmod
+    assert pa.default_memory_pool().backend_name == "system"         # what is freed goes back to the system at once
+    runmod.release_arrow_memory()                                      # harmless whatever the pool
+    runmod.use_system_memory_pool()                                    # and can be asked for again
+    assert pa.default_memory_pool().backend_name == "system"
+
+
 @pytest.mark.parametrize("with_nan", [False, True])
 def test_the_median_of_a_big_frame_is_taken_a_few_columns_at_a_time_with_the_same_numbers(with_nan):
     rng = np.random.default_rng(6)

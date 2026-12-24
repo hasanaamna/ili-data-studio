@@ -34,10 +34,24 @@ CACHE_FRAMES = 4                 # data log frames kept for stepping back and fo
 CACHE_BYTES = 80 * 2**20         # ... as long as they do not hold more than this (the newest is always kept)
 
 
-def release_arrow_memory():
-    """Give the memory Arrow used for reading a file (decoding buffers, freed frames) back to the system.
+def use_system_memory_pool():
+    """Arrow reads with the system allocator instead of its own pool (mimalloc).
 
-    Its allocator keeps what it freed: after reading the 26 in overview the program held 50 MB it no longer needed."""
+    The pool keeps what it freed: reading a few logs and the whole run view left the program holding 100 to 280 MB it no
+    longer needed, and handing it back after each read (release_arrow_memory) only helped part of the way.  The system
+    allocator gives big blocks back as soon as they are freed.  On the 26 in run, at the same speed: 316 MB after opening it
+    (340 MB before the tuning), 369 MB after ten logs (536 MB), 578 MB in the whole run view (785 MB)."""
+    try:
+        pa.set_memory_pool(pa.system_memory_pool())
+    except Exception:
+        pass
+
+
+use_system_memory_pool()
+
+
+def release_arrow_memory():
+    """Give the memory Arrow used for reading a file back to the system (only does something when Arrow uses its own pool)."""
     try:
         pa.default_memory_pool().release_unused()
     except Exception:
