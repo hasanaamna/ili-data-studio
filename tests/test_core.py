@@ -486,6 +486,27 @@ def test_the_pointer_reuses_the_distance_arrays_until_the_data_or_the_distance_c
     w.close()
 
 
+def test_the_export_dialog_says_so_when_the_files_text_is_wrong(run26, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from vdt_studio.gui import dialogs
+    said, jobs = [], []
+    monkeypatch.setattr(dialogs.QMessageBox, "warning", lambda parent, title, text: said.append(text))
+    monkeypatch.setattr(dialogs, "start_job", lambda parent, job: jobs.append(job))
+    d = dialogs.ExportDialog(run26, MarkStore(str(tmp_path / "marks.json")))
+    out = tmp_path / "EXPORT"
+    d.ed_out.setText(str(out))
+    for text in ("abc", "1-2-3", "1-"):
+        d.ed_files.setText(text)
+        d._go()
+    assert said == ["Files must look like 49-120,200"] * 3
+    assert jobs == [] and not out.exists() and d.btn.isEnabled()            # nothing started, no folder made
+    d.ed_files.setText("1-2, 3")
+    d._go()
+    assert len(said) == 3 and len(jobs) == 1 and out.exists()               # a good list starts the export
+    d.close()
+
+
 def test_pipebook_load(tmp_path):
     p = tmp_path / "pb.csv"
     p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")

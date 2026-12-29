@@ -208,9 +208,13 @@ class ExportDialog(QDialog):
 
     def _go(self):
         out = self.ed_out.text().strip()
+        try:
+            files = parse_range(self.ed_files.text().strip())
+        except ValueError:
+            QMessageBox.warning(self, "Export", "Files must look like 49-120,200"); return
         os.makedirs(out, exist_ok=True)
         opts = dict(csv=self.chk_csv.isChecked(), single=self.chk_single.isChecked(),
-                    files=parse_range(self.ed_files.text().strip()), feat=self.chk_feat.isChecked(),
+                    files=files, feat=self.chk_feat.isChecked(),
                     bend=self.chk_bend.isChecked(), anch=self.chk_anch.isChecked(), pdf=self.chk_pdf.isChecked())
         self.job = Job(do_export, self.run, self.store, out, opts)
         self.job.progress.connect(lambda d, t, m: (self.bar.setMaximum(max(1, t)), self.bar.setValue(d), self.lbl.setText(m)))
