@@ -34,7 +34,7 @@ VDT Pipeline Integrity Solutions Pvt Ltd.
 ```
 vdt_studio/
   profiles/   profile.py (load, validate, wizard) + builtin/*.json tool profiles
-  readers/    raw_txt.py  ($counter,v1..vN# MCU logs)
+  readers/    raw_txt.py  ($counter,v1..vN# MCU logs; whole-file Arrow reader with the line reader as fallback)
   stitch/     stitcher.py (raw_mcu_txt and csv_export formats, parallel, resumable)
   storage/    run.py      (run folder: run.json, parts/*.parquet, overview.parquet, marks.json, run.log)
   processing/ distance.py, sensors.py (repair, amplify, anomalies), detect.py (bend / weld suggestions, clock)
@@ -72,8 +72,9 @@ The built program never needs the internet.
 
 ## Acceptance checks
 
-* `py -m pytest` : 25 tests (stitch rules, fill/gap, resume, ODO NOT WORKING, second tool size by profile only,
-  CSV export format, distance, repair, suggestions, exports, PDF, tool motion data / odometer table / server / page).
+* `py -m pytest` : 159 tests (stitch rules, fast raw reader against the line reader, fill/gap, resume, ODO NOT WORKING,
+  second tool size by profile only, CSV export format, distance, repair, suggestions, bulk marks, exports, PDF,
+  tool motion data / kept results / odometer table / server / page).
 * `tools\compare_with_legacy.py <new EGP26_LOG_NNN.csv> <old EGP26_LOG_NNN.csv>` : compares an export with the
   earlier EGP26_STITCHED output. Checked on the 17 km run, raw logs 201 and 202 (202 = the log where the ODO MCU
   stops): 82 columns x 90,063 rows identical.
