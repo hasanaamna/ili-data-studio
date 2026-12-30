@@ -109,6 +109,25 @@ def test_second_tool_size_by_profile_only(tmp_path):
     assert np.all(np.diff(m[~np.isnan(m)]) >= 0) and m[-1] > 0
 
 
+def test_max_of_wheels_skips_blank_wheels_without_a_warning():
+    class CsvRun:                                              # the parts of a run the odometer method uses
+        profile = prof.load(BUILTIN / "egp26_csv_export.json")
+        columns = [f"Oddometer_count_{i}" for i in range(1, 5)]
+
+        def get(self, key, default=None):
+            return {"method": "odometer", "odo_choice": "MAX_OF_WHEELS"} if key == "distance" else default
+
+    d = DistanceModel(CsvRun())
+    d._launch_vals = {c: 10.0 for c in CsvRun.columns}
+    nan = np.nan
+    df = pd.DataFrame([[10, 10, 10, 10], [12, nan, 30, 11], [nan, nan, nan, 14], [nan, nan, nan, nan]],
+                      columns=CsvRun.columns, dtype=float)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mm = d.odometer_mm(df)
+    np.testing.assert_array_equal(mm, [0.0, 20 * 61.25, 4 * 61.25, nan])    # no wheel at all: blank, not 0
+
+
 def test_anchor_distance(run26):
     d = DistanceModel(run26)
     d.method = "anchors"

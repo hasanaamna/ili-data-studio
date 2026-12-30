@@ -110,7 +110,7 @@ class DistanceModel:
         if self.odo_choice == MAX_OF_WHEELS or self.odo_choice not in per:
             arr = np.column_stack(list(per.values()))
             with np.errstate(all="ignore"):
-                out = np.nanmax(arr, axis=1)
+                out = np.fmax.reduce(arr, axis=1)          # like nanmax, without its warning where no wheel has data
             return out
         return per[self.odo_choice]
 
