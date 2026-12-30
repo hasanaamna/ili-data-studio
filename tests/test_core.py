@@ -532,6 +532,19 @@ def test_the_command_line_says_so_when_the_files_text_is_wrong(run26, tmp_path, 
     assert len(list(out.glob("*_LOG_*.csv"))) == 3                          # a good list still exports those logs
 
 
+def test_pipebook_rows_with_a_blank_distance(tmp_path):
+    p = tmp_path / "pb.csv"
+    p.write_text("NAME,TYPE,DIST_M\nB1,BEND,\nB2,BEND,50\nW1,WELD,20\nB3,BEND,10\n")
+    pb = Pipebook.load(str(p))
+    assert [i.ref for i in pb.items] == ["B3", "W1", "B2"]
+    b, d = pb.nearest_bend(48)                             # a blank first bend used to hide all the others
+    assert b.ref == "B2" and d == 2
+    p.write_text("PIPEBOOK_BEND_NO,START_DIST_M,END_DIST_M\nB01,100,\nB02,500,520\n")
+    pb = Pipebook.load(str(p))
+    assert [(i.ref, i.start_m, i.end_m) for i in pb.items] == [("B01", 100, 100), ("B02", 500, 520)]
+    assert pb.nearest_bend(101)[0].ref == "B01"
+
+
 def test_pipebook_load(tmp_path):
     p = tmp_path / "pb.csv"
     p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")

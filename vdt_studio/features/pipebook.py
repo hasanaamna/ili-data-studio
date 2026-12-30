@@ -89,6 +89,10 @@ class Pipebook:
                 k = str(r[kind]).upper() if kind else "OTHER"
                 items.append(PBItem(str(r[name]), "BEND" if "BEND" in k else ("WELD" if "WELD" in k else "OTHER"),
                                     float(r[dist]), float(r[dist]), ""))
+        items = [i for i in items if i.start_m == i.start_m]     # a row with a blank distance has no place on the line
+        for i in items:
+            if i.end_m != i.end_m:                               # blank end: a point at its start, like a blank pipe length
+                i.end_m = i.start_m
         return cls(items, launcher_at_m, path)
 
     @staticmethod

@@ -72,7 +72,7 @@ The built program never needs the internet.
 
 ## Acceptance checks
 
-* `py -m pytest` : 162 tests (stitch rules, fast raw reader against the line reader, fill/gap, resume, ODO NOT WORKING,
+* `py -m pytest` : 163 tests (stitch rules, fast raw reader against the line reader, fill/gap, resume, ODO NOT WORKING,
   second tool size by profile only, CSV export format, distance, repair, suggestions, bulk marks, exports, PDF,
   tool motion data / kept results / odometer table / server / page).
 * `tools\compare_with_legacy.py <new EGP26_LOG_NNN.csv> <old EGP26_LOG_NNN.csv>` : compares an export with the
