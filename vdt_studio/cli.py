@@ -18,16 +18,21 @@ from .profiles import profile as prof
 
 
 def parse_range(s):
+    """File numbers of a text like "49-120,200"; None (all files) for no text, ValueError for a wrong one."""
     if not s:
         return None
     out = set()
     for part in s.split(","):
         part = part.strip()
         if "-" in part:
-            a, b = part.split("-")
-            out.update(range(int(a), int(b) + 1))
+            a, b = (int(x) for x in part.split("-"))
+            if a > b:
+                raise ValueError(f"the range {part} runs backwards")
+            out.update(range(a, b + 1))
         elif part:
             out.add(int(part))
+    if not out:
+        raise ValueError("no file number in the text")
     return sorted(out)
 
 

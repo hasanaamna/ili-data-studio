@@ -486,6 +486,16 @@ def test_the_pointer_reuses_the_distance_arrays_until_the_data_or_the_distance_c
     w.close()
 
 
+def test_a_files_text_that_names_no_file_is_wrong_and_not_an_empty_job():
+    from vdt_studio.cli import parse_range
+    assert parse_range("") is None and parse_range(None) is None            # no text: all files
+    assert parse_range("49-52, 200,50") == [49, 50, 51, 52, 200]
+    assert parse_range("7-7,") == [7]
+    for text in ("120-49", "1,9-3", ",", " "):
+        with pytest.raises(ValueError):
+            parse_range(text)
+
+
 def test_the_export_dialog_says_so_when_the_files_text_is_wrong(run26, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
