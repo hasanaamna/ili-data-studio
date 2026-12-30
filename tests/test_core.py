@@ -507,6 +507,21 @@ def test_the_export_dialog_says_so_when_the_files_text_is_wrong(run26, tmp_path,
     d.close()
 
 
+def test_the_command_line_says_so_when_the_files_text_is_wrong(run26, tmp_path, monkeypatch, capsys):
+    from vdt_studio import cli, logsetup
+    monkeypatch.setattr(logsetup, "setup_logging", lambda: None)
+    out = tmp_path / "EXPORT"
+    for text in ("abc", "1-2-3", "1-"):
+        for args in (["export", run26.dir, "--out", str(out)],
+                     ["stitch", "--profile", "p.json", "--src", "raw", "--run", str(out)]):
+            with pytest.raises(SystemExit) as stop:
+                cli.main(args + ["--files", text])
+            assert stop.value.code == 2 and "must look like 49-120,200" in capsys.readouterr().err
+    assert not out.exists()                                                 # nothing started, no folder made
+    assert cli.main(["export", run26.dir, "--out", str(out), "--files", "1-2, 3"]) == 0
+    assert len(list(out.glob("*_LOG_*.csv"))) == 3                          # a good list still exports those logs
+
+
 def test_pipebook_load(tmp_path):
     p = tmp_path / "pb.csv"
     p.write_text("PIPEBOOK_BEND_NO,BEND_TYPE,START_DIST_M,END_DIST_M,MID_DIST_M\nB01,FIELD,100,112,106\nB02,FIELD,500,520,510\n")

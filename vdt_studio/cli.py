@@ -31,6 +31,14 @@ def parse_range(s):
     return sorted(out)
 
 
+def files_arg(s):
+    """parse_range for --files: a wrong text ends in a usage message, not a traceback."""
+    try:
+        return parse_range(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{s!r} must look like 49-120,200") from None
+
+
 def main(argv=None):
     from .logsetup import setup_logging
     setup_logging()
@@ -40,12 +48,12 @@ def main(argv=None):
     v = sub.add_parser("validate"); v.add_argument("profile")
     s = sub.add_parser("stitch")
     s.add_argument("--profile", required=True); s.add_argument("--src", required=True)
-    s.add_argument("--run", required=True); s.add_argument("--files")
+    s.add_argument("--run", required=True); s.add_argument("--files", type=files_arg)
     s.add_argument("--workers", type=int); s.add_argument("--max-fill", type=int)
     s.add_argument("--odo-last-file", type=int); s.add_argument("--force", action="store_true")
     i = sub.add_parser("info"); i.add_argument("run")
     e = sub.add_parser("export"); e.add_argument("run"); e.add_argument("--out", required=True)
-    e.add_argument("--single", action="store_true"); e.add_argument("--files")
+    e.add_argument("--single", action="store_true"); e.add_argument("--files", type=files_arg)
     e.add_argument("--pdf", action="store_true"); e.add_argument("--features", action="store_true")
     e.add_argument("--no-csv", action="store_true")
     a = ap.parse_args(argv)
@@ -63,7 +71,7 @@ def main(argv=None):
         errs = prof.validate(p.raw)
         if errs:
             print("Profile has problems:\n" + "\n".join("- " + x for x in errs)); return 1
-        run = stitch_run(p, a.src, a.run, files=parse_range(a.files), workers=a.workers, max_fill=a.max_fill,
+        run = stitch_run(p, a.src, a.run, files=a.files, workers=a.workers, max_fill=a.max_fill,
                          odo_last_file=a.odo_last_file if a.odo_last_file is not None else "profile",
                          force=a.force, progress=lambda d, t, m: print(f"[{d}/{t}] {m}", flush=True))
         print(f"run ready: {run.dir}  files={len(run.files)} rows={run.total_rows:,}")
@@ -80,7 +88,7 @@ def main(argv=None):
         r = Run(a.run)
         os.makedirs(a.out, exist_ok=True)
         if not a.no_csv:
-            ex.export_stitched_csv(r, a.out, files=parse_range(a.files), single_file=a.single,
+            ex.export_stitched_csv(r, a.out, files=a.files, single_file=a.single,
                                    progress=lambda d, t, m: print(f"[{d}/{t}] {m}", flush=True))
         st = MarkStore(r.marks_path)
         if a.features:
