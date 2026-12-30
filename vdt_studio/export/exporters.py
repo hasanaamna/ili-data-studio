@@ -268,6 +268,8 @@ def export_anchors_csv(run, path):
 
 # ---------------------------------------------------------------------- PDF
 def export_pdf_report(run, store, path, title=None):
+    from xml.sax.saxutils import escape                  # a Paragraph reads its text as markup: "<" in a name is not a tag
+
     from reportlab.graphics.charts.lineplots import LinePlot
     from reportlab.graphics.shapes import Drawing, String
     from reportlab.lib import colors
@@ -282,7 +284,7 @@ def export_pdf_report(run, store, path, title=None):
     doc = SimpleDocTemplate(path, pagesize=landscape(A4), leftMargin=14 * mm, rightMargin=14 * mm,
                             topMargin=14 * mm, bottomMargin=14 * mm,
                             title=title or f"{p.name} run report", author=COMPANY)
-    el = [Paragraph(title or f"ILI run summary - {p.name}", ss["Title"]),
+    el = [Paragraph(escape(title or f"ILI run summary - {p.name}"), ss["Title"]),
           Paragraph(f"{COMPANY} &middot; {APP_NAME} v{__version__} &middot; {time.strftime('%Y-%m-%d %H:%M')}", ss["Normal"]),
           Spacer(1, 6 * mm)]
 
@@ -329,7 +331,7 @@ def export_pdf_report(run, store, path, title=None):
             dr.add(String(15 * mm, 65 * mm, f"{' / '.join(imu)} (blue / orange) vs {xlab}", fontSize=9))
             el.append(dr)
     except Exception as e:  # chart is optional
-        el.append(Paragraph(f"(overview chart not drawn: {e})", ss["Normal"]))
+        el.append(Paragraph(escape(f"(overview chart not drawn: {e})"), ss["Normal"]))
 
     turns = _imu_turns(run)
     if turns:

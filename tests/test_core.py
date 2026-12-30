@@ -454,6 +454,23 @@ def test_the_pdf_report_lists_the_imu_turns_when_there_are_some(run26, tmp_path,
     assert imu[2][:7] == ["300.5", 2, "2,500", "bend", "-6.2", "up / down", "8"] and imu[2][7] == ""
 
 
+@pytest.mark.parametrize("name", ["EGP 26 <new>", "EGP 26 <b", "EGP 26 & 24"])
+def test_the_pdf_report_keeps_the_profile_name_as_it_is_typed(run26, tmp_path, monkeypatch, name):
+    from reportlab import platypus
+    texts = []
+    real = platypus.Paragraph
+
+    def paragraph(text, *args, **kw):
+        p = real(text, *args, **kw)
+        texts.append(p.getPlainText())
+        return p
+    monkeypatch.setattr(platypus, "Paragraph", paragraph)
+    monkeypatch.setitem(run26.profile.raw, "name", name)
+    pdf = ex.export_pdf_report(run26, MarkStore(str(tmp_path / "marks.json")), str(tmp_path / "R.pdf"))
+    assert os.path.getsize(pdf) > 2000
+    assert texts[0] == f"ILI run summary - {name}"
+
+
 def test_the_window_opens_one_run_once_at_start(run26, tmp_path, monkeypatch):
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
