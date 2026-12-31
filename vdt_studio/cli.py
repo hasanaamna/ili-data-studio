@@ -67,7 +67,13 @@ def main(argv=None):
         for label, path in prof.list_profiles():
             print(f"{label}\n    {path}")
     elif a.cmd == "validate":
-        errs = prof.validate(json.load(open(a.profile, encoding="utf-8")))
+        try:
+            with open(a.profile, encoding="utf-8") as fh:
+                errs = prof.validate(json.load(fh))
+        except OSError as x:
+            errs = [f"The file cannot be read: {x.strerror or x}"]
+        except ValueError as x:                            # a JSON mistake (with its line and column) or not UTF-8 text
+            errs = [f"The file is not valid JSON: {x}"]
         print("OK" if not errs else "\n".join("- " + x for x in errs))
         return 1 if errs else 0
     elif a.cmd == "stitch":

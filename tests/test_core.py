@@ -617,3 +617,20 @@ def test_long_gap_is_data_missing(tmp_path):
     f3 = ex.stitched_frame(r, 3)
     assert (f3["REMARKS"] == "DATA MISSING: MCU1").sum() == 2000
     assert f3.loc[3500, "F1H1"] != f3.loc[3500, "F1H1"]  # blank (NaN)
+
+
+def test_cli_validate_reports_a_file_that_is_not_json(tmp_path, monkeypatch, capsys):
+    """A JSON mistake, text that is not UTF-8 or a missing file is a reported problem (exit code 1), not a traceback."""
+    from vdt_studio import cli, logsetup
+    monkeypatch.setattr(logsetup, "setup_logging", lambda *a, **k: None)
+    bad, latin = tmp_path / "bad.json", tmp_path / "latin.json"
+    bad.write_text('{\n "name": "x",\n}', encoding="utf-8")
+    latin.write_bytes(b'{"name": "\xb0"}')
+    for path, text in ((bad, "not valid JSON"), (latin, "not valid JSON"), (tmp_path / "none.json", "cannot be read")):
+        assert cli.main(["validate", str(path)]) == 1
+        assert text in capsys.readouterr().out
+    assert cli.main(["validate", str(bad)]) == 1
+    assert "line 3 column 1" in capsys.readouterr().out          # where to look
+    good = sorted(prof.BUILTIN_DIR.glob("*.json"))[0]
+    assert cli.main(["validate", str(good)]) == 0
+    assert capsys.readouterr().out.strip() == "OK"
