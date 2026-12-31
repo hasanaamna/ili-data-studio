@@ -634,3 +634,14 @@ def test_cli_validate_reports_a_file_that_is_not_json(tmp_path, monkeypatch, cap
     good = sorted(prof.BUILTIN_DIR.glob("*.json"))[0]
     assert cli.main(["validate", str(good)]) == 0
     assert capsys.readouterr().out.strip() == "OK"
+
+
+@pytest.mark.parametrize("command", ["info", "export"])
+def test_the_command_line_says_so_when_the_folder_is_not_a_run(tmp_path, monkeypatch, command):
+    from vdt_studio import cli, logsetup
+    monkeypatch.setattr(logsetup, "setup_logging", lambda: None)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as stop:
+        cli.main([command, str(tmp_path)] + (["--out", str(out)] if command == "export" else []))
+    assert "is not a VDT run folder" in stop.value.code           # a text here is printed and gives exit code 1
+    assert not out.exists()

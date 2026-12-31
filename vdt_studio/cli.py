@@ -44,6 +44,15 @@ def files_arg(s):
         raise argparse.ArgumentTypeError(f"{s!r} must look like 49-120,200") from None
 
 
+def open_run(path):
+    """The run in a folder; a folder that is not a run ends in its message and exit code 1, not a traceback."""
+    from .storage.run import Run
+    try:
+        return Run(path)
+    except FileNotFoundError as x:
+        sys.exit(str(x))
+
+
 def main(argv=None):
     from .logsetup import setup_logging
     setup_logging()
@@ -87,16 +96,14 @@ def main(argv=None):
                          force=a.force, progress=lambda d, t, m: print(f"[{d}/{t}] {m}", flush=True))
         print(f"run ready: {run.dir}  files={len(run.files)} rows={run.total_rows:,}")
     elif a.cmd == "info":
-        from .storage.run import Run
-        r = Run(a.run)
+        r = open_run(a.run)
         print(json.dumps({k: r.meta.get(k) for k in ("app_version", "source", "total_rows", "indexed")}, indent=1))
         print("profile:", r.profile.name, "| files:", len(r.files), "| columns:", len(r.columns))
     elif a.cmd == "export":
-        from .storage.run import Run
         from .features.marks import MarkStore
         from .export import exporters as ex
         import os
-        r = Run(a.run)
+        r = open_run(a.run)
         os.makedirs(a.out, exist_ok=True)
         if not a.no_csv:
             ex.export_stitched_csv(r, a.out, files=a.files, single_file=a.single,
